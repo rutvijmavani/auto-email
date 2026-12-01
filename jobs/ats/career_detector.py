@@ -274,10 +274,9 @@ def _extract_api_paths(bundle_text):
 # ─────────────────────────────────────────────────────────────────────────────
 
 from jobs.ats.patterns import ENCODED_SLASH as _ENCODED_SLASH
-from jobs.ats.patterns import URL_LOCALE_SEGMENT as _URL_LOCALE_SEGMENT
-from jobs.ats.patterns import URL_SEGMENT_END as _URL_SEGMENT_END
+from jobs.ats.patterns import WORKDAY_JOBS_URL as _WORKDAY_JOBS_URL
 from jobs.ats.patterns import WORKDAY_NON_TENANT as _WORKDAY_NON_TENANT
-from jobs.ats.patterns import WORKDAY_PATH as _WORKDAY_PATH
+from jobs.ats.patterns import WORKDAY_SITE_URL as _WORKDAY_SITE_URL
 from jobs.ats.patterns import is_site_link as _is_site_link
 from jobs.ats.patterns import is_url_authority as _is_url_authority
 from jobs.ats.patterns import workday_site as _workday_site
@@ -288,12 +287,7 @@ def _extract_workday(text):
     # wd group optional: bare host {tenant}.myworkdayjobs.com is stored as "wd": "".
     text = _ENCODED_SLASH.sub('/', text)   # an escaped path still names its career site
     root_only = None   # fallback: a match that names no career site (bare host or locale-only)
-    for m in re.finditer(
-        r'(?<![a-z0-9.-])([a-z0-9-]+)\.(?:(wd\d+)\.)?myworkdayjobs\.com(?![a-z0-9_-])(?!\.[a-z0-9])'
-        r'(?:\.(?=[:/]))?(?::\d+)?'   # a host may be written with its terminal dot
-        r'(?:/' + _WORKDAY_PATH + r')?',
-        text, re.IGNORECASE,
-    ):
+    for m in _WORKDAY_JOBS_URL.finditer(text):
         if not m.group(2) and m.group(1).lower() in _WORKDAY_NON_TENANT:
             continue   # jobs./apply./www. aggregator hosts are not tenants
         if _workday_site_cut(m):
@@ -310,15 +304,7 @@ def _extract_workday(text):
         return {"platform": "workday", "slug": slug}
     # alternate myworkdaysite.com domain: beats a root-only myworkdayjobs match
     alt_root_only = None   # alternate-domain match that names no site: used if no later one names it
-    for m in re.finditer(
-        # the locale may sit before /recruiting/ or after the tenant
-        # (?<![a-z0-9.-]): wd1 must start the hostname ("team.wd1.myworkdaysite.com" is not it)
-        r'(?<![a-z0-9.-])(wd\d+)\.myworkdaysite\.com\.?(?::\d+)?/(?:' + _URL_LOCALE_SEGMENT + r'/)?'
-        r'recruiting/([a-z0-9-]+)'
-        + _URL_SEGMENT_END +   # the whole tenant segment; the URL may end right after it
-        r'(?:/' + _WORKDAY_PATH + r')?',
-        text, re.IGNORECASE,
-    ):
+    for m in _WORKDAY_SITE_URL.finditer(text):   # the locale may sit before /recruiting/ or after the tenant
         if _workday_site_cut(m):
             continue   # an unreadable site name: neither a site nor a root
         path = _workday_site(m.group(3))   # "" for a locale-only URL

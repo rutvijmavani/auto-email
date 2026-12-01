@@ -110,7 +110,8 @@ def test_slice_with_no_usable_facet_is_flagged():
     with patch.object(workday.logger, "warning"):
         jobs = _run(board)
     assert len(jobs) == 2000 + 100
-    assert jobs.report.complete is False and jobs.report.stop_reason == "page_cap"
+    # 2100 of 2600 (19% short): not complete under the 5% rule; the stop itself ended cleanly
+    assert jobs.report.complete is False and jobs.report.stop_reason == "all_pages"
 
 
 # ── recovery: node union -> window -> search ──────────────────────────────────
@@ -149,8 +150,8 @@ def test_gap_beyond_tolerance_and_no_window_is_closed_by_search():
 
 
 def test_gap_that_nothing_closes_flags_the_report():
-    board = _gap_board(100, hide_first=False)   # hidden jobs sit past the window and past the search results
-    for j in board.jobs[2100:2200]:
+    board = _gap_board(200, hide_first=False)   # hidden jobs sit past the window and past the search results
+    for j in board.jobs[2000:2200]:   # 200 of 2300 = 8.7%, beyond the 5% FETCH_TOLERANCE_PCT
         j["attrs"].pop("city")
         j["title"] = "Zzzz"
     with patch.object(workday, "WORKDAY_WINDOW_MAX", 0), patch.object(workday, "WORKDAY_SEARCH_IDLE_TERMS", 1):

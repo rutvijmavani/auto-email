@@ -1,7 +1,9 @@
 """jobs/ats/fetch_report.py rules + the report each feeder attaches — mocked, no network."""
 from unittest.mock import MagicMock, patch
 
-from jobs.ats import eightfold, jibe, jobvite, oracle_hcm, successfactors as sf, taleo, workday
+import pytest
+
+from jobs.ats import base, eightfold, jibe, jobvite, oracle_hcm, successfactors as sf, taleo, workday
 from jobs.ats.fetch_report import (
     FetchReport, STOP_ALL_PAGES, STOP_EMPTY_PAGE, STOP_NO_CONFIG, STOP_PAGE_CAP, STOP_REPEAT_PAGE,
     STOP_REQUEST_FAILED, STOP_SINGLE_RESPONSE, TOTAL_FEED_COUNT, attach, count_distinct, failed, report_of,
@@ -10,6 +12,12 @@ from tests import test_feeder_paging as fp
 from tests import test_jibe as tj
 from tests import test_workday_split as tw
 from tests.test_successfactors import SLUG as SF_SLUG, _feed, _resp
+
+
+@pytest.fixture(autouse=True)
+def _no_stale_challenge():
+    """The mocked requests never reset the thread-local challenge flag, so no earlier test may leave it set."""
+    base._post_state.challenge = False
 
 
 # ── finalize rules ───────────────────────────────────────────────────────────
@@ -111,7 +119,7 @@ def test_workday_split_uses_facet_sum():
 
 def test_workday_unsplittable_slice_is_page_cap():
     r = report_of(tw._run(tw.Board(tw._jobs(2500, fam="eng") + tw._jobs(100, 2500, fam="sales"))))
-    assert r.complete is False and r.stop_reason == STOP_PAGE_CAP and r.shortfall == 500
+    assert r.complete is False and r.stop_reason == STOP_ALL_PAGES and r.shortfall == 500
 
 
 def test_workday_failed_page_is_incomplete():

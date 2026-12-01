@@ -222,8 +222,6 @@ def fetch_jobs(slug_info, company, stop_check=None):
             return _filter_missing_result(rep)
     leaves, nodes = _plan_board(url, company, rep, base)
     merged, leaf_got = _fetch_leaves(url, leaves, company, rep, gate=stop_check, norm=norm)
-    if not nodes and any(got < k for _a, k, got in rep.get("leaf_mismatch", [])):
-        rep["capped"] = True   # a flat board has no node recovery: rows its leaf lost stay lost (extra rows lose none)
     _keep_node_page1(nodes, merged, leaf_got, rep)
     if not rep.get("blocked"):   # a Cloudflare challenge ends the scan: no recovery requests
         _recover(url, nodes, merged, leaf_got, company, rep)
@@ -260,8 +258,8 @@ def fetch_jobs(slug_info, company, stop_check=None):
         pages            = rep["pages"],
         fetched_distinct = count_distinct(results),
         unusable         = len(all_jobs) - len(results),
-        # split: the root node's target as it stands now (nodes[0] is the root)
-        reported_total   = _node_target(nodes[0], rep) if split else rep.get("reported", 0),
+        # split: the root node's promised count (nodes[0] is the root); FetchReport.finalize judges the gap (5%)
+        reported_total   = nodes[0]["K"] if split else rep.get("reported", 0),
         total_source     = TOTAL_FACET_SUM if split else TOTAL_ATS,
         note             = "; ".join(notes),
     ))
@@ -496,7 +494,7 @@ def _plan_board(url, company, rep, base=None):
 
     rep gets "reported" (page-1 total of the root query), "expected" (the board size, only when split),
     "capped" (the root itself is capped and no facet can split it), "capped_slices" (a child slice like
-    that: _recover decides whether it leaves a gap), "failed" (a node's page 1 failed), "over_budget".
+    that: noted only; the root's gap is judged by FetchReport), "failed" (a node's page 1 failed), "over_budget".
     `base` = filters applied to the whole board (the Accenture US filter).
     """
     base = dict(base or {})
@@ -551,7 +549,7 @@ def _plan_board(url, company, rep, base=None):
                 keep = min(WORKDAY_RESULT_CAP, total)
                 leaves.append(_make_leaf(rep, applied, keep, first))
                 if depth:
-                    # its parent node covers it: _recover sets "capped" if the node stays short
+                    # its parent node covers it; a loss shows in the root's gap (FetchReport 5% rule)
                     rep.setdefault("capped_slices", []).append((applied, size))
                 else:
                     rep["capped"] = True   # nothing above the root can check coverage
@@ -586,17 +584,15 @@ def _fetch_leaf(url, leaf, company, rep, gate=None, norm=None):
 
     A leaf marked "grows" (the flat board, or a slice of a split board) takes a higher total reported by
     any of its pages: the new count becomes its promise, and the extra offsets are paged on the request
-    budget already set. The flat board's new count is also rep["reported"]; a slice's rise is recorded in
-    rep["grown_leaves"] (applied, rise), which _recover adds to the nodes holding the slice. Paging past
+    budget already set. The flat board's new count is also rep["reported"]. Paging past
     WORKDAY_RESULT_CAP needs a tenant probed as uncapped: growth that reaches the cap on an unprobed
     tenant probes it (once, one budgeted request). If the probe says capped, fails, or cannot be sent,
-    paging stops at the cap. On the flat board that sets rep["capped"]. A slice records its whole rise,
-    rows past the cap included, and _recover decides whether a node holding it is short; only a slice
-    whose highest total is exactly the cap sets rep["capped"], as its real count is unknown (a capped
-    tenant reports the cap for anything larger). A total of 0 (later pages often report none) or a lower
-    one does not change the paging. A slice paged without early exit whose every reported total is below
-    its promise has shrunk: the drop is recorded in rep["shrunk_leaves"] (applied, drop), which offsets
-    the rises of the leaves beside it (_node_target).
+    paging stops at the cap. On the flat board that sets rep["capped"]; a slice whose highest total is
+    exactly the cap sets it too, as its real count is unknown (a capped tenant reports the cap for
+    anything larger). A total of 0 (later pages often report none) or a lower one does not change the
+    paging. Rows a leaf gained or lost against its promise are not tracked: the board's promised total
+    (the root node's K, or rep["reported"]) is compared with the rows fetched by FetchReport.finalize
+    under FETCH_TOLERANCE_PCT, which decides complete.
     """
     got = {}
     leaf_gate = gate.fresh() if gate is not None and hasattr(gate, "fresh") else gate
@@ -627,15 +623,13 @@ def _fetch_leaf(url, leaf, company, rep, gate=None, norm=None):
     asked = 0   # offsets of `offs` already requested
     probed = False   # the cap probe is sent at most once per leaf
     page1 = first    # page 1's rows, what a cap probe compares against: the cached page, else offset 0's
-    said = 0   # the highest total any response of this leaf reported
 
     def follow(data, off):
         """Raise the promise to the higher total of the response at `off`, adding the offsets it now needs."""
-        nonlocal size, highest, probed, page1, said
+        nonlocal size, highest, probed, page1
         if off == 0 and not page1:
             page1 = (data or {}).get("jobPostings")   # kept now: a later page may be the one reporting growth
         total = (data or {}).get("total") or 0
-        said = max(said, total)
         if not leaf.get("grows") or total <= size:
             return
         if not leaf.get("split"):   # a slice's total is not the board's
@@ -648,8 +642,7 @@ def _fetch_leaf(url, leaf, company, rep, gate=None, norm=None):
                 _budget_add(rep, 1)
                 rep["logical"] = rep.get("logical", 0) + 1   # the probe is one request
                 _board_is_capped(url, leaf["applied"], page1, rep, company)   # caches rep["capped_board"]
-        if leaf.get("split") and total > highest:   # a rise already recorded is not added again
-            rep.setdefault("grown_leaves", []).append((leaf["applied"], total - highest))
+        if leaf.get("split") and total > highest:
             highest = total
         if total >= WORKDAY_RESULT_CAP and rep.get("capped_board") is not False:
             if not leaf.get("split"):
@@ -712,9 +705,6 @@ def _fetch_leaf(url, leaf, company, rep, gate=None, norm=None):
         rep.setdefault("early_leaves", []).append((leaf["applied"], len(got) + unrequested, len(got)))
     if not stopped and len(got) != size:
         rep.setdefault("leaf_mismatch", []).append((leaf["applied"], size, len(got)))
-    # an early-exited leaf is left out: its skip credit already covers the rows it no longer holds
-    if leaf.get("split") and not stopped and 0 < said < leaf["K"] and len(got) < leaf["K"]:
-        rep.setdefault("shrunk_leaves", []).append((leaf["applied"], leaf["K"] - max(said, len(got))))
     if leaf.get("split") and highest == WORKDAY_RESULT_CAP > leaf["K"] and rep.get("capped_board") is not False:
         rep["capped"] = True   # grew to exactly the cap: how many lie past it is unknown, so no node can check
     return got
@@ -782,16 +772,6 @@ def _node_union(applied, leaf_got, merged):
         if all(leaf_applied.get(a) == b for a, b in applied.items()):
             union |= keys
     return {k for k in union if (merged.get(k) or {}).get("title")}
-
-
-def _node_target(node, rep):
-    """A split node's coverage target: its promised count, raised by the net change of the leaves inside
-    it (rises in rep["grown_leaves"] less drops in rep["shrunk_leaves"], so jobs that only moved between
-    slices raise nothing). Never below the promise: a node that is short stays short."""
-    def net(key):
-        return sum(n for e, n in rep.get(key) or []
-                   if all(e.get(a) == b for a, b in node["applied"].items()))
-    return node["K"] + max(0, net("grown_leaves") - net("shrunk_leaves"))
 
 
 def _search_node(url, node, merged, leaf_got, tol, company, rep, skipped=0):
@@ -885,18 +865,18 @@ def _recover(url, nodes, merged, leaf_got, company, rep):
     Close gaps between a split node's promised count and the unique jobs its leaves returned, deepest
     node first: within tolerance = done; else a direct window (the node's first WORKDAY_RESULT_CAP jobs,
     only for nodes up to WORKDAY_WINDOW_MAX x the cap); else searchText. A node still short is recorded
-    in rep["partial"] and sets rep["capped"]; that is judged after the last node, because a parent's rows
+    in rep["partial"] (a note only: whether the scan is complete is decided on the root's total by
+    FetchReport, FETCH_TOLERANCE_PCT); that is judged after the last node, because a parent's rows
     can give a title to a child's titleless one. What an early-exited leaf inside the node skipped on purpose
-    (rep["early_leaves"]: applied, K, got) is not counted as a gap; short sibling leaves still are. Leaves
-    that grew by more than their siblings shrank raise the node's count (_node_target), so their extra rows
-    cannot stand in for rows a sibling lost.
+    (rep["early_leaves"]: applied, K, got) is not counted as a gap; short sibling leaves still are.
+    The tolerance here only decides when recovery requests are worth spending.
     """
     early = rep.get("early_leaves") or []
     short = []   # (applied, size, tolerance, skip credit) of nodes short when their turn ended
     try:
         for node in sorted(nodes, key=lambda n: -n["depth"]):
             applied = node["applied"]
-            size = _node_target(node, rep)
+            size = node["K"]
             # jobs an early-exited leaf inside this node skipped on purpose: not a gap
             skipped = sum(max(0, k - got) for e, k, got in early
                           if all(e.get(a) == b for a, b in applied.items()))
@@ -936,7 +916,6 @@ def _recover(url, nodes, merged, leaf_got, company, rep):
         have = len(_node_union(applied, leaf_got, merged))   # titles gained since the node's turn count
         if size - have - skipped > tol:
             rep.setdefault("partial", []).append((applied, size, have))
-            rep["capped"] = True
             logger.warning("workday recover: %r node %s still short after window+search: %d of %d",
                            company, applied, have, size)
 
@@ -1134,12 +1113,14 @@ def _job_req_id(job, external_path, job_url):
     else the posting id in the URL's last path segment (all digits, or "_R-...").
     With no requisition id at all, the posting's own path (externalPath, else its posting URL's key), so
     postings sharing a word or a text bullet stay apart. Not "": the scan workers drop a job without a
-    job_id. "" only when the posting has no path of its own either.
+    job_id. "" only when the posting has no path of its own either. Paths are read with their
+    unreserved escapes decoded, so both spellings of one path give one id.
     """
     bullets = [b for b in (job.get("bulletFields") or []) if isinstance(b, str)]
-    segment = (external_path or "").rstrip("/").rsplit("/", 1)[-1]
+    path = decode_unreserved(external_path or "")
+    segment = path.rstrip("/").rsplit("/", 1)[-1]
     # only a posting path ("/job/...") carries a requisition token; a site/landing path does not
-    token = segment.rsplit("_", 1)[-1].strip() if "_" in segment and "/job/" in (external_path or "") else ""
+    token = segment.rsplit("_", 1)[-1].strip() if "_" in segment and "/job/" in path else ""
     if token:
         base = re.sub(r"-\d+$", "", token)
         for cand in (token, base):
@@ -1147,18 +1128,18 @@ def _job_req_id(job, external_path, job_url):
                 return cand
         if _is_req_id(token):
             return token
-        return next((b for b in bullets if _is_req_id(b)), external_path)
+        return next((b for b in bullets if _is_req_id(b)), path)
     first = bullets[0] if bullets else ""
     if _is_req_id(first):
         return first
     try:
-        last = urlparse(job_url).path.rstrip("/").rsplit("/", 1)[-1]
+        last = decode_unreserved(urlparse(job_url).path.rstrip("/").rsplit("/", 1)[-1])
     except ValueError:   # malformed URL: no posting id to read from its path
         last = ""
     if last.isdigit():
         return last
     m = re.search(r"_((?:JR|R)-?\d+(?:-\d+)?)", last)
-    return m.group(1) if m else external_path or _own_url_key(job_url)
+    return m.group(1) if m else path or decode_unreserved(_own_url_key(job_url))
 
 
 def _normalize(job, company, domain, path, slug_info=None):

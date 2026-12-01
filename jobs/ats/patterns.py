@@ -33,11 +33,32 @@ _SITEMAP_MARKER = r"(?:sitemap[^\s]*\.xml|feed\.xml)"   # what makes a URL a sit
 # of the characters a site name is written with. It ends at the first other character: the query, what
 # closes a link in text or markup, a template placeholder ("${site}"). Shared by patterns.py and
 # career_detector.py; workday_site picks the site out of it.
-WORKDAY_PATH = r"((?:[a-zA-Z0-9_%-]*/)*[a-zA-Z0-9_%-]*)"
+WORKDAY_PATH = r"((?:[a-zA-Z0-9_.~%-]*/)*[a-zA-Z0-9_.~%-]*)"
+# a file a Workday host serves ("robots.txt", "sitemap.xml"), never a career site
+_WORKDAY_FILE = re.compile(r"\.(?:xml|txt|ico|json|js|css|png|jpe?g|gif|svg|html?|gz)\Z", re.IGNORECASE)
 _WORKDAY_LOCALE = re.compile(r'^[a-z]{2}[-_][A-Z]{2}$')
 # a locale path segment as written in a URL ("en-US", "en%2DUS"), for a regex to step over
 URL_LOCALE_SEGMENT = (
     r"(?:[a-z]|%6[1-9A-Fa-f]|%7[0-9Aa]){2}(?:[-_]|%2[Dd]|%5[Ff])(?:[A-Z]|%4[1-9A-Fa-f]|%5[0-9Aa]){2}"
+)
+
+# The two Workday URL forms, shared by patterns.py and career_detector.py.
+# {tenant}[.wdN].myworkdayjobs.com[/path] -- groups: tenant, wdN (None on the bare host), path
+WORKDAY_JOBS_URL = re.compile(
+    # (?<![a-z0-9.-]) keeps "a.b.myworkdayjobs.com" from reading "b" as a bare tenant.
+    r"(?<![a-z0-9.-])([a-z0-9-]+)\.(?:(wd\d+)\.)?myworkdayjobs\.com(?![a-z0-9_-])(?!\.[a-z0-9])"
+    r"(?:\.(?=[:/]))?(?::\d+)?"   # a host may be written with its terminal dot
+    r"(?:/" + WORKDAY_PATH + r")?",
+    re.IGNORECASE,
+)
+# wdN.myworkdaysite.com/recruiting/{tenant}[/path] -- groups: wdN, tenant, path
+WORKDAY_SITE_URL = re.compile(
+    # (?<![a-z0-9.-]): wd1 must start the hostname ("team.wd1.myworkdaysite.com" is not it)
+    r"(?<![a-z0-9.-])(wd\d+)\.myworkdaysite\.com\.?(?::\d+)?/"
+    r"(?:" + URL_LOCALE_SEGMENT + r"/)?"   # optional locale: en-US, fr-FR, pt_BR
+    r"recruiting/([a-z0-9-]+)" + URL_SEGMENT_END +   # the whole tenant segment
+    r"(?:/" + WORKDAY_PATH + r")?",   # the site part is optional: the URL may end at the tenant
+    re.IGNORECASE,
 )
 
 # a "/" written as JSON ("\/", "/", also double-escaped) or as an HTML entity. Shared by
@@ -78,9 +99,12 @@ def workday_site(path):
 
 def workday_site_cut(m):
     """True when the Workday match `m` (WORKDAY_PATH is group 3) stops inside the segment that would
-    name the site ("External+Preview"): such a link names a site that cannot be read, so it counts
-    neither for the part read nor for the tenant root. Shared by patterns.py and career_detector.py."""
+    name the site ("External+Preview"), or that segment names a file ("robots.txt"): such a link names
+    no readable site, so it counts neither for the part read nor for the tenant root. Shared by
+    patterns.py and career_detector.py."""
     path = m.group(3)
+    if path and _WORKDAY_FILE.search(workday_site(path)):
+        return True
     if not path or path.endswith("/") or _SEGMENT_END.match(m.string, m.end(3)):
         return False
     return not workday_site(path.rpartition("/")[0])   # a segment after the site may be cut short
@@ -100,8 +124,11 @@ URL_LEAD_WINDOW = 2048   # a longer unbroken run before a host is the inside of 
 
 def is_url_authority(text, start):
     """True when the host at `start` is the enclosing URL's own host (or stands alone), not text inside
-    another URL's path or query, or the domain of an email address. Shared by patterns.py and
-    career_detector.py."""
+    another URL's path or query, the domain of an email address, or user information before another
+    host ("host@other.com"). Shared by patterns.py and career_detector.py."""
+    rest = _URL_TOKEN_BREAK.split(text[start:start + URL_LEAD_WINDOW], maxsplit=1)[0]
+    if "@" in re.split(r"[/?#\\]", rest, maxsplit=1)[0]:
+        return False
     lo = max(0, start - URL_LEAD_WINDOW)
     parts = _URL_TOKEN_BREAK.split(text[lo:start])
     if lo and len(parts) == 1:
@@ -223,17 +250,7 @@ def _make_patterns():
 
     _workday_slug.root_only = _workday_root_only
 
-    patterns.append((
-        re.compile(
-            # (?<![a-z0-9.-]) keeps "a.b.myworkdayjobs.com" from reading "b" as a bare tenant.
-            r"(?<![a-z0-9.-])([a-z0-9-]+)\.(?:(wd\d+)\.)?myworkdayjobs\.com(?![a-z0-9_-])(?!\.[a-z0-9])"
-            r"(?:\.(?=[:/]))?(?::\d+)?"   # a host may be written with its terminal dot
-            r"(?:/" + WORKDAY_PATH + r")?",
-            re.IGNORECASE
-        ),
-        "workday",
-        _workday_slug,
-    ))
+    patterns.append((WORKDAY_JOBS_URL, "workday", _workday_slug))
 
     # Workday (alternate domain) — {wd}.myworkdaysite.com/recruiting/{tenant}/{career_site}
     # e.g. wd1.myworkdaysite.com/recruiting/fmr/FidelityCareers/...
@@ -257,18 +274,7 @@ def _make_patterns():
 
     _workdaysite_slug.root_only = _workdaysite_root_only
 
-    patterns.append((
-        re.compile(
-            # (?<![a-z0-9.-]): wd1 must start the hostname ("team.wd1.myworkdaysite.com" is not it)
-            r"(?<![a-z0-9.-])(wd\d+)\.myworkdaysite\.com\.?(?::\d+)?/"
-            r"(?:" + URL_LOCALE_SEGMENT + r"/)?"   # optional locale: en-US, fr-FR, pt_BR
-            r"recruiting/([a-z0-9-]+)" + URL_SEGMENT_END +   # the whole tenant segment
-            r"(?:/" + WORKDAY_PATH + r")?",   # the site part is optional: the URL may end at the tenant
-            re.IGNORECASE
-        ),
-        "workday",
-        _workdaysite_slug,
-    ))
+    patterns.append((WORKDAY_SITE_URL, "workday", _workdaysite_slug))
 
     # Oracle HCM — {slug}.fa.oraclecloud.com/hcmUI/.../sites/{site_id}
     # Also handles regional and OCS variants:
@@ -671,7 +677,9 @@ def match_ats_pattern(url, own_url=False):
         host = netloc.rsplit("@", 1)[-1]
         url = url[:at] + host + url[at + len(netloc):]
         start_limit = at + len(host)
-        own_feed = bool(re.search(_SITEMAP_MARKER, split.path, re.IGNORECASE))
+        # the path must end in the feed file: "feed.xml" inside a posting slug is not one
+        own_feed = bool(re.search(_SITEMAP_MARKER + r"(?:\.gz)?\Z", split.path.rstrip(".,;:!/"),
+                                  re.IGNORECASE))
 
     # Workday links in free text may be escaped ("https:\/\/..."): read them with plain slashes,
     # so the career site after the host is seen. A pasted link is taken as written.
