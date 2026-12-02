@@ -96,7 +96,8 @@ _restore_user_cron() {   # $1 = the user's lines, saved before the old setup_cro
         while IFS= read -r line; do
             if ! grep -qxF -- "$line" <<<"$outside"; then
                 # any other missing line was removed or replaced by hand since the backup: it stays so
-                grep -qE -- "(^|[^A-Za-z0-9_./~-])$stripped" <<<"$line" || continue
+                # (the old cleanup was a plain substring match, so no boundary is required here)
+                grep -qE -- "$stripped" <<<"$line" || continue
                 # a line the backup does not have naming the same script: the missing one was edited
                 for path in $(grep -o -- "$stripped" <<<"$line"); do
                     if grep -qF -- "$path" <<<"$extra"; then conflict=true; fi
