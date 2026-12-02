@@ -134,9 +134,11 @@ def load_recent_jobs(company: str) -> pd.DataFrame:
 def load_discovery(company: str) -> dict | None:
     """Load h1b_ats_discovery row for this company by name (case-insensitive)."""
     df = _query(
-        "SELECT canonical_name, canonical_source, website_url, careers_url, "
-        "detected_platform, detected_slug, last_checked "
-        "FROM h1b_ats_discovery WHERE employer_name ILIKE %s LIMIT 1",
+        "SELECT d.canonical_name, d.canonical_source, d.website_url, f.careers_url AS careers_url, "
+        "d.detected_platform, d.detected_slug, d.last_checked "
+        "FROM h1b_ats_discovery d "
+        "LEFT JOIN fein_domain_map f ON f.employer_fein = d.employer_fein "
+        "WHERE d.employer_name ILIKE %s LIMIT 1",
         (company,),
     )
     return df.to_dict("records")[0] if not df.empty else None

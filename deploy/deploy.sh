@@ -79,7 +79,7 @@ _user_cron_lines() {   # $1 = crontab text
         grep -qF '# === END RECRUITER PIPELINE ===' <<<"$lines" || return 0
         lines=$(sed '/# === BEGIN RECRUITER PIPELINE ===/,/# === END RECRUITER PIPELINE ===/d' <<<"$lines")
     fi
-    { grep -Ev '/home/opc/mail/run_(sync|nightly|monday|monthly|outreach|monitor|detect|weekly_summary|enrich|renew_watch|verify_filled|sync_dol_lca)\.sh([[:space:]]|$|[;&|<>)"'"'"'])' <<<"$lines" \
+    { grep -Ev '(^|[^A-Za-z0-9_./~-])/home/opc/mail/run_(sync|nightly|monday|monthly|outreach|monitor|detect|weekly_summary|enrich|renew_watch|verify_filled|sync_dol_lca)\.sh([[:space:]]|$|[;&|<>)"'"'"'])' <<<"$lines" \
         | grep -v 'scripts/log_monitor\.py' \
         | grep -v 'hashlib.*range(100000)' \
         | sed '/^[[:space:]]*$/d'; } || true   # grep exits 1 when no line is left
@@ -96,26 +96,21 @@ _restore_user_cron() {   # $1 = the user's lines, saved before the old setup_cro
         while IFS= read -r line; do
             if ! grep -qxF -- "$line" <<<"$outside"; then
                 # any other missing line was removed or replaced by hand since the backup: it stays so
-                grep -q -- "$stripped" <<<"$line" || continue
+                grep -qE -- "(^|[^A-Za-z0-9_./~-])$stripped" <<<"$line" || continue
                 # a line the backup does not have naming the same script: the missing one was edited
                 for path in $(grep -o -- "$stripped" <<<"$line"); do
                     if grep -qF -- "$path" <<<"$extra"; then conflict=true; fi
                 done
                 missing=true
+                keep+="$line"$'\n'
             fi
-            keep+="$line"$'\n'
         done <<<"$saved"
         $missing || return 0
-        # the saved lines first, in their own order, then every other line installed now (the pipeline
-        # block included): nothing that is in the crontab is dropped
+        # only the missing lines go back, in their own order, ahead of everything installed now (the
+        # pipeline block included, as setup_cron.sh lays it out): a line that is present keeps its place
+        # and nothing that is in the crontab is dropped
         if ! $conflict; then
-            merged=$(SAVED="${keep%$'\n'}" awk '
-                BEGIN { n = split(ENVIRON["SAVED"], s, "\n"); for (i = 1; i <= n; i++) { print s[i]; have[s[i]]++ } }
-                /# === BEGIN RECRUITER PIPELINE ===/ { block = 1 }
-                !block && have[$0] > 0 { have[$0]--; next }
-                { print }
-                /# === END RECRUITER PIPELINE ===/ { block = 0 }
-            ' <<<"$current") && printf '%s\n' "$merged" | crontab - && return 0
+            merged=$(printf '%s\n%s' "${keep%$'\n'}" "$current") && printf '%s\n' "$merged" | crontab - && return 0
         fi
     fi
     echo "  [WARN] could not restore your own crontab lines (unreadable crontab, failed write, or a line"

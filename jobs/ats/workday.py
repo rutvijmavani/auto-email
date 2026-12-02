@@ -281,6 +281,7 @@ def _own_url_key(url):
         upath = urlparse(bare).path
     except ValueError:   # malformed URL (e.g. "http://[..."): not posting-specific
         return ""
+    upath = decode_unreserved(upath)   # "%52-123" is "R-123": the id checks read the decoded text
     last = upath.rstrip("/").rsplit("/", 1)[-1]
     if "/job/" in upath:
         return upath[upath.find("/job/"):]
@@ -627,8 +628,8 @@ def _fetch_leaf(url, leaf, company, rep, gate=None, norm=None):
     def follow(data, off):
         """Raise the promise to the higher total of the response at `off`, adding the offsets it now needs."""
         nonlocal size, highest, probed, page1
-        if off == 0 and not page1:
-            page1 = (data or {}).get("jobPostings")   # kept now: a later page may be the one reporting growth
+        if off == 0 and (data or {}).get("jobPostings"):
+            page1 = data["jobPostings"]   # the latest offset-0 rows: a later page may be the one reporting growth
         total = (data or {}).get("total") or 0
         if not leaf.get("grows") or total <= size:
             return

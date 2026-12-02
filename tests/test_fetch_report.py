@@ -117,7 +117,7 @@ def test_workday_split_uses_facet_sum():
     assert r.complete is True and r.total_source == "facet_sum" and r.reported_total == 2700
 
 
-def test_workday_unsplittable_slice_is_page_cap():
+def test_workday_unsplittable_slice_short_over_tolerance_is_incomplete():
     r = report_of(tw._run(tw.Board(tw._jobs(2500, fam="eng") + tw._jobs(100, 2500, fam="sales"))))
     assert r.complete is False and r.stop_reason == STOP_ALL_PAGES and r.shortfall == 500
 

@@ -105,7 +105,7 @@ def workday_site_cut(m):
     path = m.group(3)
     if path and _WORKDAY_FILE.search(workday_site(path)):
         return True
-    if not path or path.endswith("/") or _SEGMENT_END.match(m.string, m.end(3)):
+    if not path or _SEGMENT_END.match(m.string, m.end(3)):   # a trailing "/" is no exception: "/en-US/+External" is cut
         return False
     return not workday_site(path.rpartition("/")[0])   # a segment after the site may be cut short
 
