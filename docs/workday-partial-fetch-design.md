@@ -1,11 +1,18 @@
-# Workday partial-fetch redesign (updated 2026-11-18; decisions below AGREED with the user, NOT implemented)
+# Workday partial-fetch redesign (updated 2026-11-18; decisions below AGREED with the user)
+
+**Status (2026-12-02): implemented in code** (`jobs/ats/workday.py`: `_plan_board`, `_job_req_id`; VM deploy state not
+checked). The "today" descriptions and implementation step lists below are the historical design record, not open work.
+`WORKDAY_FACET_SPLIT_AT` and `WORKDAY_SPLIT_FACETS` are already removed.
 
 Scope: `jobs/ats/workday.py`, `jobs/ats/base.py` (`fetch_json_post`), `jobs/ats/fetch_report.py`, `config.py`.
 Evidence labels: **PROVEN** = live probe or code read, **OPEN** = not verified, **INFERRED** = fits the data, not proven.
 All timings come from scratchpad simulations (`sim4.py` ... `sim12.py`, `ab.py`), not from the repo.
 Updated 2026-11-15 with the facet-selection rule (P3) and the Cloudflare / HTTP-client findings (P4, new P4b).
 
-## Decisions agreed 2026-11-18 (override anything below that says otherwise)
+## Decisions agreed 2026-11-18
+
+These override anything older. A later dated amendment controls over them and over earlier notes. For completeness the
+one operative rule is the 2026-12-01 amendment (under "Result ordering vs the early-exit gate"), which applies decision 3.
 
 1. **Fetching stays sequential. No parallel fetching, no `curl_cffi`, no speed layer, no request-rate ceiling in config.** P4 and P4b below are SUPERSEDED (kept as the record of why).
    Reason: the VM ladder tests (below) showed parallel gains only about 1.5x in total, the Cloudflare limit has no stable rate, and the detail worker adds its own load on the same hosts. Production already runs sequentially with no 429 or error rows in the API / health tables (user's report; the tables were not re-read in this session).
@@ -24,7 +31,8 @@ requests per host across scan workers. The tripwire is `manager._check_rate_limi
 
 ## P1. Wrong job_id for some tenants
 
-**1. Bug.** `_normalize` (workday.py ~578-595) uses `bulletFields[0]` as the job id. On Motorola, Intel and Wisconsin that field is not the id,
+**1. Bug (fixed: `_normalize` now takes the id from `_job_req_id`, including the fallbacks below).**
+`_normalize` used `bulletFields[0]` as the job id. On Motorola, Intel and Wisconsin that field is not the id,
 so many jobs share one id.
 
 **2. Behaviour today (PROVEN live 2026-11-14).**
@@ -39,7 +47,7 @@ so many jobs share one id.
 - A token that is not shaped like an id (no digit or has spaces, e.g. `..._Engineer`; added 2026-11-26, changed 2026-11-27 in review 25): use the first id-shaped bullet if there is one, else the posting's own `externalPath`. The word is never the job_id, so `Senior_Engineer` and `Staff_Engineer` stay two jobs. Steps 1-2 keep precedence. The path is used instead of an empty id because scan_worker and fullscan drop a job without a job_id. Trade-off: the path holds the location and title, so this fallback id changes when they change.
 - Evidence: 904/904 bullet matches on 44 tenants; Wisconsin path fallback 40/40.
 - Rows with no path token (legacy `externalUrl` shapes; added 2026-11-26): `bulletFields[0]` only if it is shaped like an id (no spaces, has a digit); else the URL's posting id (numeric last segment or `_R-n`/`_JRn`); else the posting URL's own key, or empty when the URL names no single posting (changed 2026-11-27 in review 25; a text bullet is never the job_id). Two legacy URLs that share an id-shaped bullet still share the job_id.
-- Shared URL (added 2026-11-27): a row with no `externalPath` whose `job_url` names no single posting (the careers root, a generic careers URL) gets `#wd-<hash of its identity>` appended (`&wd-...` when the URL already has a fragment), so `job_url` stays unique per posting and still opens the same page. Its job_id is an id-shaped `bulletFields[0]`, else the same `wd-<hash>` (never the shared text label), so scan_worker and fullscan keep it (changed in review 26, 2026-11-27; before, the id was empty and they dropped it). The hash covers title, location, URL and bullets, so an edit to any of them gives a new id and URL. Such a row has no detail path.
+- Shared URL (added 2026-11-27): a row with no `externalPath` whose `job_url` names no single posting (the careers root, a generic careers URL) gets `#wd-<hash of its identity>` appended (`&wd-...` when the URL already has a fragment), so `job_url` stays unique per posting and still opens the same page. Its job_id is an id-shaped `bulletFields[0]`, else the same `wd-<hash>` (never the shared text label), so scan_worker and fullscan keep it (changed in review 26, 2026-11-27; before, the id was empty and they dropped it). The hash is of the row's identity key (`_job_key`): an id-shaped `bulletFields[0]` alone when there is one, so only a change to it gives a new URL; otherwise title, location, URL and bullets, so an edit to any of them gives a new id and URL. Such a row has no detail path.
 - Fallback identity (review 25, 2026-11-27): a posting with no path, URL or id bullet is keyed by title, location, URL and bullets as a JSON list, so `A|B` + `C` and `A` + `B|C` stay two postings.
 - Cross-check at detail time: `.../wday/cxs/{slug}/{path}{externalPath}` -> `jobPostingInfo.jobReqId` equalled the rule on Motorola, Accenture, BofA, Citi, MGB, Intel, Wisconsin and Target. Down tenants are unverified.
 - Only Intel (~870), Motorola (~860) and Wisconsin (~355) change ids, so each gets a one-time new-id set. Before deploy: trace the new-job path and plan a one-time re-detail.
@@ -56,7 +64,7 @@ so many jobs share one id.
 - Simulation: BofA costs 16,100 requests with the current rule against 101 with the probe.
 - Boards under 2,000: `total` is exact, plain pagination is enough.
 
-**3. Proposal (agreed 2026-11-18: dynamic = a per-tenant yes/no probe only).** The fixed `WORKDAY_FACET_SPLIT_AT = 1900` trigger is removed. One probe per board decides the mode: request the offset at `WORKDAY_RESULT_CAP` (config; 2000 on every capped tenant seen so far) and compare it with offset 0. A repeat of page 1 means the tenant is capped; otherwise page flat. There is no learned per-tenant cap value (no data supports one). Facets are used only for capped slices. Uncapped boards above 2,000 (BofA, Micron, CVS) are paged flat.
+**3. Proposal (agreed 2026-11-18: dynamic = a per-tenant yes/no probe only).** The fixed `WORKDAY_FACET_SPLIT_AT = 1900` trigger is removed. One probe per board decides the mode: request the offset at `WORKDAY_RESULT_CAP` (config; 2000 on every capped tenant seen so far) and compare it with offset 0. A repeat of page 1 (at least half of page 1's postings come back, so one changed first posting cannot flip the answer) means the tenant is capped; otherwise page flat. A failed probe counts as capped. There is no learned per-tenant cap value (no data supports one). Facets are used only for capped slices. Uncapped boards above 2,000 (BofA, Micron, CVS) are paged flat.
 
 ---------------------------------------------------------------------------------------------------
 
@@ -316,7 +324,7 @@ Starting point: the repo's `jobs/ats/workday.py` still has only the OLD planner 
 **Risks specific to the port (design points to settle in the steps):**
 1. `sim12.py` is threaded (`ThreadPoolExecutor`, `Pacer`, `MAXW`); production is sequential. Port as plain loops: no executors, no pacer. Keep the request budget (planned x 1.10 + 2 per slice) as a hard stop.
 2. Adaptive early-exit gate (`stop_check`) vs the leaf planner: today the gate is applied per page and per slice (`gate.fresh()`). Rule AGREED 2026-11-23, see "Result ordering vs the early-exit gate" above (gate only on uncapped boards and on leaves of capped boards; never on a capped unsplit query, the probe, window or search).
-3. Cap probe: VERIFIED live 2026-11-23 (scratchpad `probe_cap.py`, offsets 0 / 1980 / 2000 / 2020, one page each). On Target (capped, total 2000) offsets 2000 and 2020 return the SAME first jobs as offset 0 (a repeat of PAGE 1, not of the last page; the old comment at workday.py:123-124 "repeat the last page" is wrong). On Micron (total 2,889) and CVS (total 18,123) offsets 2000/2020 return different jobs (real deep paging, uncapped). BofA (total 1,980 today, was 1,991) returns 0 jobs past the end. So the probe = fetch offset `WORKDAY_RESULT_CAP` and compare its first job path(s) with page 1: equal = capped. Only boards whose page-1 total is >= the cap need the probe. Caution: do not read `total` from a deep page (Target offset 1980 returned total 0 with 20 jobs); take it from page 1. Fix the stale comment when workday.py is rewritten.
+3. Cap probe: VERIFIED live 2026-11-23 (scratchpad `probe_cap.py`, offsets 0 / 1980 / 2000 / 2020, one page each). On Target (capped, total 2000) offsets 2000 and 2020 return the SAME first jobs as offset 0 (a repeat of PAGE 1, not of the last page; the old comment at workday.py:123-124 "repeat the last page" is wrong). On Micron (total 2,889) and CVS (total 18,123) offsets 2000/2020 return different jobs (real deep paging, uncapped). BofA (total 1,980 today, was 1,991) returns 0 jobs past the end. So the probe = fetch offset `WORKDAY_RESULT_CAP` and compare it with page 1: a repeat = capped (as built: at least half of page 1's posting keys come back, not just the first). Only boards whose page-1 total is >= the cap need the probe. Caution: do not read `total` from a deep page (Target offset 1980 returned total 0 with 20 jobs); take it from page 1. Fix the stale comment when workday.py is rewritten.
 4. A failed request mid-plan: `rep["failed"]` semantics must stay (report not complete, no silent short result). `fetch_json_post` cf-429 handling was read 2026-11-23, see "Step 0 findings" under Open items (PROVEN: it does not tell a Cloudflare challenge from a rate limit).
 5. Accenture US filter: first-page descriptor lookup adds 1 request; a missing "United States of America" value must give a not-complete report, never an unfiltered 39k fetch.
 6. Memory/CPU: one `dict` per job keyed by `_job_key`; Target 14k and Accenture 39k are fine in memory (the same shape as today).
@@ -395,18 +403,19 @@ Rule for every step: after code changes run `graphify update .` (full path `C:\U
 7. NXP data fix (after step 6 is deployed, NOT before): re-run detection for the NXP domain or edit its slug once in Discover; confirm the first scan returns jobs and a detail fetch works (this is the end-to-end check for rows 1-5).
 
 **Group 3: the planner (HIGH risk; steps 8-13 stay one release with P1)**
-8. `workday.py` P2: per-tenant yes/no cap probe (offset `WORKDAY_RESULT_CAP` vs offset 0, compare first job path; only when page-1 total >= cap; total taken from page 1); uncapped boards page flat; fix the stale comment at workday.py:123-124.
+8. `workday.py` P2: per-tenant yes/no cap probe (offset `WORKDAY_RESULT_CAP` vs offset 0, capped when at least half of page 1's posting keys repeat; only when page-1 total >= cap; total taken from page 1); uncapped boards page flat; fix the stale comment at workday.py:123-124.
 9. Planner: facet candidates, `board_size`, `score`, `choose`, iterative work list producing leaves, sequential `fetch_leaves`, request budget (planned x 1.10 + 2 per slice) as a hard stop.
 10. Recovery: node union check (deepest first), direct window for nodes <= WINDOW_MAX x CAP, `search_node` last and only when the gap is above tolerance.
-11. Report and gate: `FetchReport` fields (`reported_total`, `total_source`, note), gate only on uncapped boards and capped-board leaves, never on the unsplit capped query/probe/window/search; if any leaf early-exits skip union/window/search; delete the old `_collect` path.
+11. Report and gate: `FetchReport` fields (`reported_total`, `total_source`, note), gate only on uncapped boards and capped-board leaves, never on the unsplit capped query/probe/window/search; an early-exited leaf is credited only for the rows it never requested, and other leaves' gaps are still recovered (union/window/search are not skipped); delete the old `_collect` path.
 12. Accenture US filter inside the planner (first-page descriptor lookup; a missing "United States of America" value gives a not-complete report, never an unfiltered fetch).
-13. P1 job_id rule in `_normalize` (workday.py ~578-584). No migration, no clearing.
+13. P1 job_id rule in `_normalize` (done: `_job_req_id`; do not add it again). No migration, no clearing.
 14. Tests: rewrite `tests/test_workday_split.py` (fake board model: uncapped flat, capped split, union to window to search order, search skipped inside tolerance, Accenture US and missing value, failed page not complete, gate). Run `test_feeder_paging`, `test_fetch_report`, `test_job_monitor`, `test_ats_payload_contract`, `test_scan_health_db`, `test_health_verdict`, `test_rate_limit_trend`.
-15. Live read-only check (dev PC, sequential): Target, BofA, Accenture US, one small board, plus NXP after step 7; compare distinct vs reported and request counts with the simulator.
+15. Live read-only check (dev PC, sequential): Target, BofA, Accenture US, one small board; compare distinct vs reported and request counts with the simulator. NXP is checked after step 17 (its data fix, step 7, needs the deploy).
 
 **Group 4: close-out**
 16. Docs: `docs/known_issues.md` 339-341, `docs/configuration.md` 351-354, codebase map; before deploy run `scripts/early_exit_miss_rate.py` for Workday as the baseline.
 17. One VM deploy (guards and parser before the NXP data fix, planner and P1 together); afterwards watch `early_exit_missed` for `workday` in the weekly digest.
+    - After the deploy, do the step 7 NXP data fix, then the NXP live check (distinct vs reported, one detail fetch).
     - After that deploy, run `bash setup_cron.sh` once on the VM. The first rollout is executed by the `deploy.sh` already running there (it does not have the "`setup_cron.sh` changed" check), and a later deploy with nothing new to pull has no pending flag, so the changed `setup_cron.sh` would not be applied.
     - Athena bare-host discovery is forward-only: crawls already in `scanned_crawls` are not queried again, so the new query first runs on the next new crawl. Optional rescan: delete the wanted crawls' rows from `scanned_crawls` in `data/ats_discovery.db`, then run `build_ats_slug_list.py` (any crawl is safe to rescan: `last_seen_crawl` only moves forward).
 

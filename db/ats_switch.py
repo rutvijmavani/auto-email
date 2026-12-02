@@ -101,13 +101,20 @@ def _load_row(conn, source_table, row_key, lock=False):
             FROM prospective_companies WHERE company = %s
         """ + suffix, (row_key,)).fetchone()
     return conn.execute("""
-        SELECT company_name AS name, platform, slug, consecutive_empty_days AS empty_days, domain
+        SELECT company_name AS name, platform, slug, consecutive_empty_days AS empty_days, domain,
+               is_monitored, stale_since
         FROM company_ats WHERE id = %s
     """ + suffix, (int(row_key),)).fetchone()
 
 
 def _still_on(row, platform, slug) -> bool:
-    """True when the company is still on the board a decision was based on."""
+    """
+    True when the company is still on the board a decision was based on. A retired company_ats row
+    (unmonitored or stale) is not, even with its slug unchanged: applying a switch would revive it.
+    prospective_companies rows are read without those columns.
+    """
+    if row and (not row.get("is_monitored", True) or row.get("stale_since")):
+        return False
     return bool(row) and row["platform"] == platform and (
         row["slug"] == slug or same_board(platform, slug, row["platform"], row["slug"]))
 

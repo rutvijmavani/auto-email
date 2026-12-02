@@ -1581,7 +1581,9 @@ def run_detect_ats(company=None, override_platform=None,
         logger.info("════ --detect-ats (batch) finished ════")
         return
 
-    to_detect = [c for c in companies if needs_redetection(c)]
+    # company_ats rows are re-detected through the enrichment queue; detect_ats works on a company name.
+    to_detect = [c for c in companies
+                 if parse_company_ats_key(c["company"]) is None and needs_redetection(c)]
     if not to_detect:
         print("[OK] All companies have ATS detected.")
         _print_detection_queue_status()

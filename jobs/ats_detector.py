@@ -29,6 +29,7 @@ import json
 import logging
 import re
 from db.connection import get_conn
+from db.job_monitor import parse_company_ats_key
 
 from logger import get_logger
 logger = get_logger(__name__)
@@ -207,6 +208,10 @@ def needs_redetection(company_row, redetect_days=JOB_MONITOR_REDETECT_DAYS):
       no slug                         → True
       never detected                  → True
       JOB_MONITOR_REDETECT_DAYS+ consecutive empty days → True
+
+    ats_detected_at is NULL for two kinds of already-scanned rows: a manually configured
+    prospective company (never re-detected) and every company_ats row ('ca:{id}' key, which
+    has no such column), where the empty-day threshold applies.
     """
     platform    = company_row.get("ats_platform", ATS_STATUS_UNKNOWN)
     slug        = company_row.get("ats_slug")
@@ -278,19 +283,19 @@ def needs_redetection(company_row, redetect_days=JOB_MONITOR_REDETECT_DAYS):
         # manually configured — their slug is proven to work (first_scanned_at
         # is set). Re-detecting them would overwrite a correct config with
         # whatever the broken detector finds (e.g. a wrong company's tenant).
-        first_scanned = company_row.get("first_scanned_at")
-        if first_scanned is not None:
+        if company_row.get("first_scanned_at") is None:
+            logger.debug(
+                "needs_redetection: %r → True (never detected, never scanned)",
+                company
+            )
+            return True
+        if parse_company_ats_key(company) is None:
             logger.debug(
                 "needs_redetection: %r → False "
                 "(ats_detected_at=NULL but scanned before — manually configured)",
                 company,
             )
             return False
-        logger.debug(
-            "needs_redetection: %r → True (never detected, never scanned)",
-            company
-        )
-        return True
 
     if empty_days >= redetect_days:
         logger.debug(

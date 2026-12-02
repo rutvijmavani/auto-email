@@ -1141,6 +1141,39 @@ class TestJobMonitorDB(unittest.TestCase):
     def tearDown(self):
         cleanup_db(TEST_DB)
 
+    def test_empty_days_counted_once_per_day(self):
+        from db.job_monitor import count_failed_check
+        db_module.add_prospective_company("Stripe")
+        conn = db_connection.get_conn()
+        try:
+            # cleanup_db does not truncate company_ats
+            conn.execute("DELETE FROM company_ats WHERE domain = 'once.example'")
+            ca_id = conn.execute("""
+                INSERT INTO company_ats (domain, platform, slug, source, is_monitored)
+                VALUES ('once.example', 'greenhouse', 'once', 'test', TRUE) RETURNING id
+            """).fetchone()["id"]
+            conn.commit()
+        finally:
+            conn.close()
+        for key, table, column, value in (
+            ("Stripe", "prospective_companies", "company", "Stripe"),
+            (f"ca:{ca_id}", "company_ats", "id", ca_id),
+        ):
+            with self.subTest(table=table):
+                self.assertEqual(db_module.update_company_check(key, found_jobs=False), 1)
+                self.assertEqual(db_module.update_company_check(key, found_jobs=False), 1)
+                self.assertEqual(count_failed_check(key), 1)
+                self.assertEqual(count_failed_check(key), 1)
+                conn = db_connection.get_conn()
+                try:
+                    conn.execute(f"UPDATE {table} SET last_empty_date = CURRENT_DATE - 1 "
+                                 f"WHERE {column} = %s", (value,))
+                    conn.commit()
+                finally:
+                    conn.close()
+                self.assertEqual(count_failed_check(key), 2)
+                self.assertEqual(db_module.update_company_check(key, found_jobs=False), 2)
+
     def test_url_not_exists_initially(self):
         exists, _ = db_module.job_url_exists("https://nonexistent.com/1")
         self.assertFalse(exists)
