@@ -1120,6 +1120,17 @@ class TestFreshnessDetection(unittest.TestCase):
 # TEST: Job monitor DB operations
 # ═════════════════════════════════════════════════════════════════
 
+def _empty_day(company):
+    """An empty check on a new day: the counter rises at most once per calendar day."""
+    conn = db_connection.get_conn()
+    try:
+        conn.execute("UPDATE prospective_companies SET last_empty_date = NULL WHERE company = %s", (company,))
+        conn.commit()
+    finally:
+        conn.close()
+    db_module.update_company_check(company, found_jobs=False)
+
+
 class TestJobMonitorDB(unittest.TestCase):
 
     def setUp(self):
@@ -1222,7 +1233,7 @@ class TestJobMonitorDB(unittest.TestCase):
     def test_update_company_check_increments_empty_days(self):
         db_module.add_prospective_company("Stripe")
         for _ in range(3):
-            db_module.update_company_check("Stripe", found_jobs=False)
+            _empty_day("Stripe")
         companies = db_module.get_all_monitored_companies()
         stripe = next(c for c in companies if c["company"] == "Stripe")
         self.assertEqual(stripe["consecutive_empty_days"], 3)
@@ -1439,7 +1450,7 @@ class TestATSSwitchingAndReset(unittest.TestCase):
         db_module.add_prospective_company("Linear")
         # Simulate 13 days of empty results
         for _ in range(13):
-            db_module.update_company_check("Linear", found_jobs=False)
+            _empty_day("Linear")
         companies = db_module.get_all_monitored_companies()
         linear = next(c for c in companies if c["company"] == "Linear")
         self.assertEqual(linear["consecutive_empty_days"], 13)
@@ -1464,7 +1475,7 @@ class TestATSSwitchingAndReset(unittest.TestCase):
 
         # Accumulate 14 empty days → triggers redetection
         for _ in range(14):
-            db_module.update_company_check("Linear", found_jobs=False)
+            _empty_day("Linear")
 
         companies = db_module.get_all_monitored_companies()
         linear = next(c for c in companies if c["company"] == "Linear")
@@ -1490,7 +1501,7 @@ class TestATSSwitchingAndReset(unittest.TestCase):
 
         # Day 1-14: empty results
         for _ in range(14):
-            db_module.update_company_check("Linear", found_jobs=False)
+            _empty_day("Linear")
 
         # Re-detection triggered
         companies = db_module.get_all_monitored_companies()
@@ -1508,7 +1519,7 @@ class TestATSSwitchingAndReset(unittest.TestCase):
 
         # Day 15-28: 14 more empty days accumulate
         for _ in range(14):
-            db_module.update_company_check("Linear", found_jobs=False)
+            _empty_day("Linear")
 
         companies = db_module.get_all_monitored_companies()
         linear = next(c for c in companies if c["company"] == "Linear")
@@ -1535,7 +1546,7 @@ class TestATSSwitchingAndReset(unittest.TestCase):
 
         # Company switches to Lever → 14 days of empty Ashby results
         for _ in range(14):
-            db_module.update_company_check("Linear", found_jobs=False)
+            _empty_day("Linear")
 
         companies = db_module.get_all_monitored_companies()
         linear = next(c for c in companies if c["company"] == "Linear")
@@ -1563,7 +1574,7 @@ class TestATSSwitchingAndReset(unittest.TestCase):
         db_module.add_prospective_company("Mystery Corp")
 
         for _ in range(5):
-            db_module.update_company_check("Mystery Corp", found_jobs=False)
+            _empty_day("Mystery Corp")
 
         # Detection fails → store 'unknown'
         _store_detection("Mystery Corp", "unknown", None)
@@ -1597,7 +1608,7 @@ class TestATSSwitchingAndReset(unittest.TestCase):
         db_module.add_prospective_company("Airbnb")
 
         for _ in range(10):
-            db_module.update_company_check("Stripe", found_jobs=False)
+            _empty_day("Stripe")
         db_module.update_company_check("Airbnb", found_jobs=True)
 
         companies = db_module.get_all_monitored_companies()
@@ -2196,7 +2207,7 @@ class TestOverrideFlag(unittest.TestCase):
         from jobs.ats_detector import override_ats
         db_module.add_prospective_company("Capital One")
         for _ in range(10):
-            db_module.update_company_check("Capital One", found_jobs=False)
+            _empty_day("Capital One")
         override_ats("Capital One", "workday",
                      '{"slug":"capitalone","wd":"wd5"}')
         companies = db_module.get_all_monitored_companies()

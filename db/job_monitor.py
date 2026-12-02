@@ -205,72 +205,58 @@ def update_company_check(company, found_jobs):
 
     first_scanned_at — set on the very first call (when NULL); never overwritten.
     last_checked_at  — updated on every call.
-    consecutive_empty_days — reset to 0 when jobs found, incremented otherwise.
+    consecutive_empty_days — reset to 0 when jobs found, otherwise incremented at most
+                             once per calendar day (last_empty_date).
 
     Combining first_scanned_at into this call ensures it is set even when the
     company returns 0 jobs on its first scan (early-return path in _process_company).
 
     company_ats entries use the 'ca:{id}' key prefix — routed to company_ats.
+    Returns the new consecutive_empty_days, or None when no row matched.
     """
+    seen = """first_scanned_at = CASE
+                  WHEN first_scanned_at IS NULL THEN CURRENT_TIMESTAMP
+                  ELSE first_scanned_at
+              END,
+              last_checked_at = CURRENT_TIMESTAMP, """
+    if found_jobs:
+        counter = "consecutive_empty_days = 0, last_empty_date = NULL"
+    else:
+        counter = _COUNT_EMPTY_DAY
+    return _update_check_row(company, seen + counter)
+
+
+def count_failed_check(company):
+    """
+    Count a failed fetch towards consecutive_empty_days (at most once per day) so a board that
+    keeps failing reaches re-detection. Leaves first_scanned_at / last_checked_at alone: the
+    company was not scanned. Returns the new count, or None when no row matched.
+    """
+    return _update_check_row(company, _COUNT_EMPTY_DAY)
+
+
+_COUNT_EMPTY_DAY = """consecutive_empty_days = CASE
+        WHEN last_empty_date = CURRENT_DATE THEN COALESCE(consecutive_empty_days, 0)
+        ELSE COALESCE(consecutive_empty_days, 0) + 1
+    END,
+    last_empty_date = CURRENT_DATE"""
+
+
+def _update_check_row(company, assignments):
+    """Apply a fixed SET clause to the company's row in whichever table holds it."""
     id_ = parse_company_ats_key(company)
-    if id_ is not None:
-        conn = get_conn()
-        try:
-            if found_jobs:
-                conn.execute("""
-                    UPDATE company_ats
-                    SET first_scanned_at = CASE
-                            WHEN first_scanned_at IS NULL THEN CURRENT_TIMESTAMP
-                            ELSE first_scanned_at
-                        END,
-                        last_checked_at        = CURRENT_TIMESTAMP,
-                        consecutive_empty_days = 0
-                    WHERE id = %s
-                """, (id_,))
-            else:
-                conn.execute("""
-                    UPDATE company_ats
-                    SET first_scanned_at = CASE
-                            WHEN first_scanned_at IS NULL THEN CURRENT_TIMESTAMP
-                            ELSE first_scanned_at
-                        END,
-                        last_checked_at        = CURRENT_TIMESTAMP,
-                        consecutive_empty_days = COALESCE(
-                            consecutive_empty_days, 0
-                        ) + 1
-                    WHERE id = %s
-                """, (id_,))
-            conn.commit()
-        finally:
-            conn.close()
-        return
+    table, key_column, key = (
+        ("company_ats", "id", id_) if id_ is not None
+        else ("prospective_companies", "company", company)
+    )
     conn = get_conn()
     try:
-        if found_jobs:
-            conn.execute("""
-                UPDATE prospective_companies
-                SET first_scanned_at = CASE
-                        WHEN first_scanned_at IS NULL THEN CURRENT_TIMESTAMP
-                        ELSE first_scanned_at
-                    END,
-                    last_checked_at        = CURRENT_TIMESTAMP,
-                    consecutive_empty_days = 0
-                WHERE company = ?
-            """, (company,))
-        else:
-            conn.execute("""
-                UPDATE prospective_companies
-                SET first_scanned_at = CASE
-                        WHEN first_scanned_at IS NULL THEN CURRENT_TIMESTAMP
-                        ELSE first_scanned_at
-                    END,
-                    last_checked_at        = CURRENT_TIMESTAMP,
-                    consecutive_empty_days = COALESCE(
-                        consecutive_empty_days, 0
-                    ) + 1
-                WHERE company = ?
-            """, (company,))
+        row = conn.execute(
+            f"UPDATE {table} SET {assignments} WHERE {key_column} = %s "
+            "RETURNING consecutive_empty_days", (key,)
+        ).fetchone()
         conn.commit()
+        return row["consecutive_empty_days"] if row else None
     finally:
         conn.close()
 

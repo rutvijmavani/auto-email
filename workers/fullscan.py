@@ -835,6 +835,16 @@ def _record_fetch_failure(platform: str, company: str, exc: Exception, start_mon
         duration_ms=int((time.monotonic() - start_mono) * 1000),
         error=f"{type(exc).__name__}: {exc}",
     )
+    _count_failed_board(company)
+
+
+def _count_failed_board(company: str) -> None:
+    """A failed fetch counts towards re-detection (at most once per day). Never raises."""
+    try:
+        from db.job_monitor import count_failed_check
+        count_failed_check(company)
+    except Exception as exc:
+        logger.warning("fullscan [%s]: could not count failed fetch (non-fatal): %s", company, exc)
 
 
 def _verify_jobvite_feed(company: str, r, slug_info, valid_jobs: list,
@@ -1151,6 +1161,8 @@ def _run_fullscan(company: str, r, skip_lock: bool = False,
             raw_count=len(raw_jobs), valid_count=len(valid_jobs),
             duration_ms=int((time.monotonic() - start_mono) * 1000),
         )
+        if _partial_fetch and not valid_jobs:
+            _count_failed_board(company)   # fetch failed and will be retried; still a failed day
 
         if platform == "jobvite" and not _partial_fetch:
             _verify_jobvite_feed(company, r, slug_info, valid_jobs, _report.stop_reason)

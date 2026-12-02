@@ -68,6 +68,7 @@ RETENTION_SCAN_HEALTH_DAYS     = int(os.getenv("RETENTION_SCAN_HEALTH_DAYS", "90
 DIAGNOSTICS_AUTO_RESOLVED_DAYS = 60
 RETENTION_WORKER_SCALING_EVENTS_DAYS = int(os.getenv("RETENTION_WORKER_SCALING_EVENTS_DAYS", "90"))  # worker_scaling_events — crash/outage/canary/ceiling events
 RETENTION_ADAPTIVE_POLL_METRICS_DAYS = int(os.getenv("RETENTION_ADAPTIVE_POLL_METRICS_DAYS", "90"))  # adaptive_poll_metrics — covers the 14-day score window + 7-day backfill
+RETENTION_ATS_SWITCH_DAYS = int(os.getenv("RETENTION_ATS_SWITCH_DAYS", "90"))  # ats_switch applied/unusable rows (docs/redetect-safe-switch-design.md)
 # Platforms whose job_postings.posted_at carries a real time of day (not a date or
 # a relative "N days ago"), so created_at - posted_at can fill the 1h/4h/24h
 # detection buckets. Verified in jobs/ats/<platform>.py 2026-11-07; confirm on the
