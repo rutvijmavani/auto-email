@@ -428,6 +428,16 @@ def _health_snapshot():
         return {"new": [], "still": [], "recovered": []}
 
 
+def _unverified_boards():
+    """Boards with no reported total (db/company_health.py); 0 on any failure."""
+    try:
+        from db.company_health import unverified_count
+        return unverified_count()
+    except Exception as exc:
+        print(f"[WARNING] unverified-board count failed: {exc}")
+        return 0
+
+
 def _health_line(row):
     """One company's finding as plain text: name, platform, state, how long, why."""
     since = row.get("since")
@@ -437,12 +447,23 @@ def _health_line(row):
             f"{row['state']} for {days} — {row.get('reason') or ''}")
 
 
-def _build_fetch_health_pdf(snap, styles):
+def _unverified_text(unverified):
+    """One line for boards whose completeness cannot be checked (no reported total); '' when none."""
+    if not unverified:
+        return ""
+    return (f"{unverified} board{'s' if unverified != 1 else ''} report no total, so a complete "
+            f"fetch cannot be verified for them.")
+
+
+def _build_fetch_health_pdf(snap, styles, unverified=0):
     """PDF page 'Fetch Health': every new / still-bad / recovered company with the numbers behind it."""
     elements = [Paragraph("Fetch Health", styles["section"]),
                 HRFlowable(width="100%", thickness=1, color=colors.HexColor("#e2e8f0"), spaceAfter=8)]
+    note = _unverified_text(unverified)
     if not any(snap.values()):
         elements.append(Paragraph("All monitored companies fetched as expected.", styles["normal"]))
+        if note:
+            elements.append(Paragraph(_safe_text(note), styles["normal"]))
         return elements
     for title, key in (("New since last digest", "new"), ("Still not healthy", "still"),
                        ("Recovered", "recovered")):
@@ -453,15 +474,21 @@ def _build_fetch_health_pdf(snap, styles):
         for row in rows:
             elements.append(Paragraph("• " + _safe_text(_health_line(row)), styles["normal"]))
         elements.append(Spacer(1, 8))
+    if note:
+        elements.append(Paragraph(_safe_text(note), styles["normal"]))
     return elements
 
 
-def _build_fetch_health_email(snap):
+def _build_fetch_health_email(snap, unverified=0):
     """Email-body block: counts plus the first HEALTH_DIGEST_MAX_LISTED problem companies."""
     from config import HEALTH_DIGEST_MAX_LISTED
     problems = snap["new"] + snap["still"]
+    note = _unverified_text(unverified)
+    note_html = (f'<p style="font-size:12px;color:#64748b;margin:4px 0;">{html_lib.escape(note)}</p>'
+                 if note else "")
     if not problems and not snap["recovered"]:
-        return ""
+        return (f'<hr style="border:none;border-top:1px solid #e2e8f0;margin:16px 0;">{note_html}'
+                if note else "")
     failing = sum(1 for r in problems if r["state"] == "failing")
     head = (f"{len(snap['new'])} new, {len(snap['still'])} still unhealthy "
             f"({failing} failing), {len(snap['recovered'])} recovered")
@@ -474,7 +501,7 @@ def _build_fetch_health_email(snap):
             f'more in the attached PDF.</p>' if len(problems) > HEALTH_DIGEST_MAX_LISTED else "")
     return (f'<hr style="border:none;border-top:1px solid #e2e8f0;margin:16px 0;">'
             f'<p style="font-weight:600;color:#374151;font-size:13px;margin-bottom:8px;">'
-            f'Fetch Health — {html_lib.escape(head)}</p>{items}{more}')
+            f'Fetch Health — {html_lib.escape(head)}</p>{items}{more}{note_html}')
 
 
 def _build_api_warning_section():
@@ -1330,7 +1357,8 @@ def build_monitor_report(new_postings, stats, alerts):
 
     # Fetch health (company_health verdicts; the same snapshot feeds the email body)
     health_snap = _health_snapshot()
-    for el in _build_fetch_health_pdf(health_snap, styles):
+    unverified = _unverified_boards()
+    for el in _build_fetch_health_pdf(health_snap, styles, unverified):
         story.append(el)
 
     story.append(Spacer(1, 16))
@@ -1373,7 +1401,7 @@ def build_monitor_report(new_postings, stats, alerts):
     # ── Send email with PDF attachment ──
     email_sent = _send_digest_email(
         pdf_path, date_str, len(new_postings), alerts, stats,
-        health_snapshot=health_snap,
+        health_snapshot=health_snap, unverified=unverified,
     )
     if email_sent:
         try:
@@ -1388,7 +1416,7 @@ def build_monitor_report(new_postings, stats, alerts):
     return {"pdf_generated": pdf_generated, "email_sent": email_sent}
 
 
-def _send_digest_email(pdf_path, date_str, job_count, alerts, stats, health_snapshot=None):
+def _send_digest_email(pdf_path, date_str, job_count, alerts, stats, health_snapshot=None, unverified=0):
     """Send PDF digest as email attachment."""
     import smtplib
     from email.mime.multipart import MIMEMultipart
@@ -1427,7 +1455,7 @@ def _send_digest_email(pdf_path, date_str, job_count, alerts, stats, health_snap
         f'⚠ {html_lib.escape(str(a["message"]))}</p>'
         for a in alerts if a["level"] in ("warning","error")
       )}
-      {_build_fetch_health_email(health_snapshot) if health_snapshot else ""}
+      {_build_fetch_health_email(health_snapshot, unverified) if health_snapshot else ""}
       {_build_queue_health_section()}
       {_build_api_warning_section()}
       {_build_adaptive_health_section() if datetime.now().weekday() == 0 else ""}
