@@ -114,9 +114,12 @@ def evaluate(rows, peer_rel_spread: Optional[float] = None) -> Verdict:
         return Verdict(count=count, reason="first good fullscan — no baseline yet")
 
     m = median(history)
-    if count == 0 and m > 0:
-        return Verdict(state=STATE_FAILING, count=count, median=m, band_from=None,
-                       reason=f"empty board (0 jobs) after a median of {m:g}")
+    if count == 0:
+        # An empty board stays failing however long it has been empty: a baseline that is itself all
+        # zeros (Netflix, Indeed, Visa) must not decay into "ok".
+        why = (f"empty board (0 jobs) after a median of {m:g}" if m > 0
+               else "empty board (0 jobs), none in its recent good fullscans either")
+        return Verdict(state=STATE_FAILING, count=count, median=m, band_from=None, reason=why)
 
     if len(history) >= HEALTH_MIN_HISTORY:
         s, band_from = spread(history), "own"

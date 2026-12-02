@@ -6,7 +6,9 @@
 
 from collections import defaultdict
 
-from config import HEALTH_BASELINE_SCANS, HEALTH_MIN_HISTORY, HEALTH_MIN_PEERS
+from config import (
+    HEALTH_BASELINE_SCANS, HEALTH_MIN_HISTORY, HEALTH_MIN_PEERS, HEALTH_UNVERIFIED_WINDOW_DAYS,
+)
 from db.connection import get_conn
 from jobs.health_verdict import (
     STATE_FAILING, STATE_OK, STATE_SUSPECT, evaluate, is_good, peer_relative_spread,
@@ -131,6 +133,32 @@ def digest_snapshot():
         else:
             snap["new"].append(r)
     return snap
+
+
+def unverified_count():
+    """
+    How many boards cannot be checked for completeness: companies whose latest fullscan row is recent
+    (HEALTH_UNVERIFIED_WINDOW_DAYS, so disabled companies drop out) and carries no reported total.
+    A scan that already failed is not counted here — it is in the verdict lists. Returns 0 on any failure.
+    """
+    try:
+        conn = get_conn()
+        try:
+            row = conn.execute("""
+                SELECT COUNT(*) AS n FROM (
+                    SELECT DISTINCT ON (company_key) reported_total, error, scanned_at
+                    FROM scan_health WHERE source = ?
+                    ORDER BY company_key, scanned_at DESC, id DESC
+                ) t
+                WHERE t.reported_total IS NULL AND t.error IS NULL
+                  AND t.scanned_at >= CURRENT_TIMESTAMP - (? * INTERVAL '1 day')
+            """, (_SOURCE_FULLSCAN, HEALTH_UNVERIFIED_WINDOW_DAYS)).fetchone()
+            return int(row["n"] or 0)
+        finally:
+            conn.close()
+    except Exception as exc:
+        logger.warning("company_health: unverified_count failed: %s", exc)
+        return 0
 
 
 def mark_expected(company_key):

@@ -1,7 +1,9 @@
 """jobs/ats/fetch_report.py rules + the report each feeder attaches — mocked, no network."""
 from unittest.mock import MagicMock, patch
 
-from jobs.ats import eightfold, jibe, jobvite, oracle_hcm, successfactors as sf, taleo, workday
+import pytest
+
+from jobs.ats import base, eightfold, jibe, jobvite, oracle_hcm, successfactors as sf, taleo, workday
 from jobs.ats.fetch_report import (
     FetchReport, STOP_ALL_PAGES, STOP_EMPTY_PAGE, STOP_NO_CONFIG, STOP_PAGE_CAP, STOP_REPEAT_PAGE,
     STOP_REQUEST_FAILED, STOP_SINGLE_RESPONSE, TOTAL_FEED_COUNT, attach, count_distinct, failed, report_of,
@@ -10,6 +12,12 @@ from tests import test_feeder_paging as fp
 from tests import test_jibe as tj
 from tests import test_workday_split as tw
 from tests.test_successfactors import SLUG as SF_SLUG, _feed, _resp
+
+
+@pytest.fixture(autouse=True)
+def _no_stale_challenge():
+    """The mocked requests never reset the thread-local challenge flag, so no earlier test may leave it set."""
+    base._post_state.challenge = False
 
 
 # ── finalize rules ───────────────────────────────────────────────────────────
@@ -99,24 +107,23 @@ def test_successfactors_no_config_and_no_feed():
 
 
 def test_workday_small_board_complete():
-    r = report_of(tw._run(tw._board({"eng": list(range(30))})))
+    r = report_of(tw._run(tw.Board(tw._jobs(30, fam="eng"))))
     assert r.complete is True and r.reported_total == 30 and r.total_source == "ats"
 
 
 def test_workday_split_uses_facet_sum():
-    groups = {"eng": list(range(0, 1500)), "sales": list(range(1500, 2300)), "ops": list(range(2300, 2700))}
-    r = report_of(tw._run(tw._board(groups)))
+    rows = tw._jobs(1500, fam="eng") + tw._jobs(800, 1500, fam="sales") + tw._jobs(400, 2300, fam="ops")
+    r = report_of(tw._run(tw.Board(rows)))
     assert r.complete is True and r.total_source == "facet_sum" and r.reported_total == 2700
 
 
-def test_workday_unsplittable_slice_is_page_cap():
-    groups = {"eng": list(range(0, 2500)), "sales": list(range(2500, 2600))}
-    r = report_of(tw._run(tw._board(groups)))
-    assert r.complete is False and r.stop_reason == STOP_PAGE_CAP and r.shortfall == 500
+def test_workday_unsplittable_slice_short_over_tolerance_is_incomplete():
+    r = report_of(tw._run(tw.Board(tw._jobs(2500, fam="eng") + tw._jobs(100, 2500, fam="sales"))))
+    assert r.complete is False and r.stop_reason == STOP_ALL_PAGES and r.shortfall == 500
 
 
 def test_workday_failed_page_is_incomplete():
-    fake = tw._board({"eng": list(range(100))})
+    fake = tw.Board(tw._jobs(100, fam="eng"))
     r = report_of(tw._run(lambda url, body=None, **kw: None if body["offset"] >= 40 else fake(url, body=body, **kw)))
     assert r.complete is False and r.stop_reason == STOP_REQUEST_FAILED
 
