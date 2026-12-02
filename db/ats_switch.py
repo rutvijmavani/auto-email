@@ -91,17 +91,34 @@ def decide(new_result, old_result, same_platform, empty_days):
     return APPLIED if same_platform else PENDING
 
 
-def _load_row(conn, source_table, row_key):
+def _load_row(conn, source_table, row_key, lock=False):
+    """The company's current board. lock=True holds the row until commit or rollback."""
+    suffix = " FOR UPDATE" if lock else ""
     if source_table == PROSPECTIVE:
         return conn.execute("""
             SELECT company AS name, ats_platform AS platform, ats_slug AS slug,
                    consecutive_empty_days AS empty_days, domain
             FROM prospective_companies WHERE company = %s
-        """, (row_key,)).fetchone()
+        """ + suffix, (row_key,)).fetchone()
     return conn.execute("""
         SELECT company_name AS name, platform, slug, consecutive_empty_days AS empty_days, domain
         FROM company_ats WHERE id = %s
-    """, (int(row_key),)).fetchone()
+    """ + suffix, (int(row_key),)).fetchone()
+
+
+def _still_on(row, platform, slug) -> bool:
+    """True when the company is still on the board a decision was based on."""
+    return bool(row) and row["platform"] == platform and (
+        row["slug"] == slug or same_board(platform, slug, row["platform"], row["slug"]))
+
+
+def _retire_other_pending(conn, source_table, row_key, new_platform, new_slug):
+    """After a switch is applied, older proposals for the company must not overwrite it."""
+    conn.execute("""
+        UPDATE ats_switch SET status = %s, last_seen_at = NOW()
+        WHERE source_table = %s AND row_key = %s AND status = %s
+          AND NOT (new_platform = %s AND new_slug = %s)
+    """, (UNUSABLE, source_table, row_key, PENDING, new_platform, new_slug))
 
 
 def _apply(conn, source_table, row_key, new_platform, new_slug):
@@ -167,13 +184,27 @@ def propose(source_table, row_key, new_platform, new_slug):
         old_result = None
         if new_result == JOBS:
             old_result, _ = probe_board(row["platform"], row["slug"], name)
-        status = decide(new_result, old_result, row["platform"] == new_platform, row["empty_days"])
+        # The probes take a while: lock the company and check that nothing changed meanwhile.
+        # Company row first, then the switch row (approve() locks in the same order).
+        current = _load_row(conn, source_table, row_key, lock=True)
+        if not _still_on(current, row["platform"], row["slug"]):
+            logger.info("ats_switch: %r changed board during the probe, deciding nothing", name)
+            return None
+        existing = conn.execute("""
+            SELECT status FROM ats_switch
+            WHERE source_table = %s AND row_key = %s AND new_platform = %s AND new_slug = %s
+            FOR UPDATE
+        """, (source_table, row_key, new_platform, new_slug)).fetchone()
+        if existing and existing["status"] == REJECTED:
+            return None
+        status = decide(new_result, old_result, row["platform"] == new_platform, current["empty_days"])
         if status is None:
             logger.info("ats_switch: %r — old board failed but not for long enough, deciding nothing", name)
             return None
 
         if status == APPLIED:
             _apply(conn, source_table, row_key, new_platform, new_slug)
+            _retire_other_pending(conn, source_table, row_key, new_platform, new_slug)
         conn.execute("""
             INSERT INTO ats_switch
                 (source_table, row_key, company, old_platform, old_slug, new_platform, new_slug,
@@ -196,24 +227,39 @@ def propose(source_table, row_key, new_platform, new_slug):
                     status, old_result, new_result, new_jobs)
         return status
     finally:
+        conn.rollback()   # releases the row locks on early returns; no-op after commit
         conn.close()
 
 
 def approve(switch_id) -> bool:
-    """Apply a pending switch. False when it is no longer pending."""
+    """
+    Apply a pending switch. False when it is no longer pending, or when the company has left the
+    board it was proposed against (the proposal is then marked unusable).
+    """
     conn = get_conn()
     try:
-        s = conn.execute("""
-            UPDATE ats_switch SET status = %s, applied_at = NOW(), reported_at = NOW()
-            WHERE id = %s AND status = %s
-            RETURNING source_table, row_key, new_platform, new_slug
-        """, (APPLIED, switch_id, PENDING)).fetchone()
+        s = conn.execute("SELECT * FROM ats_switch WHERE id = %s", (switch_id,)).fetchone()
         if not s:
             return False
-        _apply(conn, s["source_table"], s["row_key"], s["new_platform"], s["new_slug"])
+        current = _load_row(conn, s["source_table"], s["row_key"], lock=True)
+        stale = not _still_on(current, s["old_platform"], s["old_slug"])
+        claimed = conn.execute("""
+            UPDATE ats_switch
+            SET status = %s, applied_at = CASE WHEN %s THEN NOW() END,
+                reported_at = NOW(), last_seen_at = NOW()
+            WHERE id = %s AND status = %s
+            RETURNING id
+        """, (UNUSABLE if stale else APPLIED, not stale, switch_id, PENDING)).fetchone()
+        if not claimed:
+            return False
+        if not stale:
+            _apply(conn, s["source_table"], s["row_key"], s["new_platform"], s["new_slug"])
+            _retire_other_pending(conn, s["source_table"], s["row_key"],
+                                  s["new_platform"], s["new_slug"])
         conn.commit()
-        return True
+        return not stale
     finally:
+        conn.rollback()
         conn.close()
 
 
@@ -255,13 +301,15 @@ def digest_switches() -> list:
         conn.close()
 
 
-def mark_reported(ids) -> None:
-    if not ids:
+def mark_reported(pairs) -> None:
+    """pairs: (id, applied_at) as listed in the digest; a row re-applied since then stays unreported."""
+    if not pairs:
         return
     conn = get_conn()
     try:
-        for switch_id in ids:
-            conn.execute("UPDATE ats_switch SET reported_at = NOW() WHERE id = %s", (switch_id,))
+        for switch_id, applied_at in pairs:
+            conn.execute("UPDATE ats_switch SET reported_at = NOW() WHERE id = %s AND applied_at = %s",
+                         (switch_id, applied_at))
         conn.commit()
     finally:
         conn.close()

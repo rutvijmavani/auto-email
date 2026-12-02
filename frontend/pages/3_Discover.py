@@ -811,6 +811,9 @@ with st.sidebar:
 # ATS switches waiting for approval (docs/redetect-safe-switch-design.md)
 # ─────────────────────────────────────────────────────────────────────────────
 
+if st.session_state.get("ats_switch_notice"):
+    st.warning(st.session_state.pop("ats_switch_notice"))
+
 pending_ats = ats_switch.pending_switches()
 if pending_ats:
     with st.expander(f"ATS switches waiting for approval ({len(pending_ats)})", expanded=True):
@@ -825,7 +828,11 @@ if pending_ats:
             approved = yes.button("Approve", key=f"sw_yes_{sw['id']}")
             rejected = no.button("Reject", key=f"sw_no_{sw['id']}")
             if approved or rejected:
-                (ats_switch.approve if approved else ats_switch.reject)(sw["id"])
+                if not (ats_switch.approve if approved else ats_switch.reject)(sw["id"]):
+                    st.session_state["ats_switch_notice"] = (
+                        f"{sw['company']}: nothing changed. The proposal was already resolved, "
+                        "or the company's board changed since it was made."
+                    )
                 st.cache_data.clear()
                 st.rerun()
 

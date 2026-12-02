@@ -1436,7 +1436,8 @@ def build_monitor_report(new_postings, stats, alerts):
     if email_sent:
         try:
             from db.ats_switch import mark_reported as mark_switches_reported
-            mark_switches_reported([s["id"] for s in switches if s["status"] == "applied"])
+            mark_switches_reported(
+                [(s["id"], s["applied_at"]) for s in switches if s["status"] == "applied"])
         except Exception as exc:
             print(f"[WARNING] ATS switch mark_reported failed: {exc}")
         try:

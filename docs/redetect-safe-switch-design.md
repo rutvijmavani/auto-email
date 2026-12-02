@@ -101,6 +101,16 @@ LIKELY the same path for the 09-20 / 09-25 rows (`ats_detected_at` matches; logs
 NXP can be re-enabled by hand without waiting for this design. Do not use `ca:14650` ("Kinara, Inc.",
 same slug): its jobs would be stored under the wrong name.
 
+## Concurrency and stale proposals (review, 2026-12-02)
+
+- The company row is locked and re-read after the board probes and before an approval. A proposal made
+  against a board the company has since left is not applied (approval marks it unusable).
+- A rejection made while the boards are being probed is kept.
+- Applying a switch marks the company's other pending proposals unusable.
+- A pending proposal can still apply by itself when its old board later breaks and the platform is the
+  same: that is the agreed automatic repair (kept).
+- The digest marks an applied switch reported only if it has not been re-applied since it was listed.
+
 ## Retention of `ats_switch` (agreed 2026-12-02)
 
 One row per (source table, row key, new platform, new slug). A repeat detection updates `last_seen_at`
