@@ -531,7 +531,7 @@ def _plan_board(url, company, rep, base=None):
                                    company, applied, total)
                     continue
             if depth == 0:
-                rep["reported"] = total
+                rep["reported"] = max(rep.get("reported") or 0, total)   # a lower retry total must not shrink what page 1 promised
             capped = False
             if total >= WORKDAY_RESULT_CAP and first:
                 if rep.get("capped_board") is None:
