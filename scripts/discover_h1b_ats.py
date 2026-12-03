@@ -1687,6 +1687,9 @@ def _upsert_company_ats(
     """
     Write a confirmed ATS detection to company_ats for manual review.
 
+    A monitored row whose slug differs goes through db/ats_switch.propose(): it is never
+    overwritten untested and never unmonitored.
+
     is_monitored stays FALSE — a human must flip it before job monitor picks it up.
     ON CONFLICT (domain, platform): update slug + priority but never touch is_monitored
     or status, so a previously reviewed entry is not reset.
@@ -1728,7 +1731,7 @@ def _upsert_company_ats(
     # FALSE, reviewed_at NULL) so the job monitor stops scraping the stale
     # tenant immediately and a human re-confirms before it resumes.
     cur.execute("""
-        SELECT slug FROM company_ats
+        SELECT id, slug FROM company_ats
         WHERE domain = %s AND platform = %s AND is_monitored = TRUE
         LIMIT 1
     """, (domain, platform))
@@ -1740,17 +1743,9 @@ def _upsert_company_ats(
                 domain, platform,
             )
             return
-        cur.execute("""
-            UPDATE company_ats
-            SET slug = %s, is_monitored = FALSE, reviewed_at = NULL
-            WHERE domain = %s AND platform = %s AND is_monitored = TRUE
-        """, (slug, domain, platform))
-        log.info(
-            "_upsert_company_ats: %s/%s monitored slug changed %r -> %r — "
-            "unmonitored and returned to pending review",
-            domain, platform, _existing_monitored["slug"], slug,
-        )
-        conn.commit()
+        conn.commit()   # propose() fetches both boards on its own connection
+        from db.ats_switch import COMPANY_ATS, propose
+        propose(COMPANY_ATS, _existing_monitored["id"], platform, slug)
         return
 
     # Remove stale rows for the same FEIN+platform whose domain no longer matches

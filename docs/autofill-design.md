@@ -119,6 +119,10 @@ copied into `question_mappings`.
 1. **Extract** the form into `FieldSpec[]`: `{ref, label, type, options[], required,
    section, autocomplete, name/id, platform_id}`. Source: DOM + accessibility tree;
    screenshot fallback only for widgets the DOM cannot describe (Workday, §11).
+   **Skip fields the user cannot see** (hidden, transparent, off-screen, clipped or
+   covered by another element): they can be traps that collect data the visible form
+   never asked for. Also skip CSRF/token/honeypot/CAPTCHA fields. Skipped fields are
+   neither filled nor sent to the server.
 2. **Layer 1 — attributes.** `autocomplete`, `type=email|tel`, known platform ids
    (`data-automation-id` on Workday, stable names on Greenhouse/Lever/Ashby) map
    the obvious fields with no LLM call.
@@ -142,6 +146,14 @@ copied into `question_mappings`.
    `unless`, `never`, `no longer`, and time cues such as `now`, `currently`, `future`,
    `in the future`, `ever`; list lives in config, per language). If the cue sets
    differ, the pair goes to the LLM regardless of similarity.
+
+   **Qualifier gate (added 2026-12-02).** The negation gate is not enough: "Bachelor's
+   degree?" and "Master's degree?" share almost every word. Cue extraction also covers
+   degree level, numbers (years, age, amounts), country/region and language. A new
+   phrasing is auto-accepted only if those cues **and** the normalized option set match
+   the candidate alias; otherwise it goes to the LLM. Answers themselves are never
+   reused by similarity. (Source: AutoApplyMax code comments report a fuzzy answer
+   cache submitting a wrong degree answer.)
 
    A resolved alias → evaluate the mapping's `field_expr` against the user's facts.
    Cost note: each new phrasing is paid for once, globally, and never again; phrasings
@@ -233,6 +245,11 @@ criminal history, work authorization, sponsorship, salary history. Rule: profile
 answer (or `user_confirmed` fact) → fill; otherwise blank + highlight. The first time
 the user answers, that answer becomes the fact. The name is never used to infer gender.
 
+**Marketing opt-ins** ("email me about other openings", talent-community sign-up) are a
+fixed deterministic "No" / unchecked, never decided by the LLM. A **required** privacy or
+data-processing consent is a different case: it is not ticked by this rule; it is
+highlighted for the user.
+
 ---
 
 ## 10. LLM call types and model choice
@@ -305,6 +322,11 @@ The platform list is driven by the extension's existing content-script match lis
 - Shared mappings are seeded/verified by the `sensitive` promotion bar so one user's
   mistake cannot become everyone's rule.
 - Per-user rate limits on LLM-backed endpoints.
+- **Page text is untrusted data.** A malicious page could put instructions in a question
+  that then reaches other users through the shared dictionary. Shared rows store a
+  **reworded, neutral** form of the question for LLM prompts and display, not the raw
+  page text; the exact-match key can be a hash of the normalized original. LLM prompts
+  mark page text as data, and outputs are limited to known field names and transforms.
 
 ---
 
@@ -331,5 +353,55 @@ The platform list is driven by the extension's existing content-script match lis
 - Where the profile editor lives (Streamlit page vs extension options page).
 - Whether Workday "Autofill with Resume" should be used or bypassed (parsing quality
   varies; reconciliation logic needed either way).
+- Shared-row rewording (§13): the schema in §4 (`question_norm`) needs adjusting once
+  agreed; confirm the reworded text keeps negation and qualifier cues intact.
 - Later: fully automatic server-side submission (browser or direct-request), email
   verification handling via the existing email-tracking pipeline.
+
+---
+
+## 16. Ideas from the open-source review (2026-12-02)
+
+**Proposed next** (not yet placed in a phase):
+- **Pre-fill warning:** no-sponsorship wording in the job description (checked against
+  our H1B data), ineligible location, already applied, likely scam.
+- **"Report problem" button:** copies the form's structure, never the user's answers,
+  so a badly handled form can be reproduced as a test fixture.
+
+**Later / nice to have:**
+- Review panel with jump-to-field, undo fill and "remember this answer".
+- Built-in practice form for testing without a real application.
+- After the user submits, confirm the on-screen success message and log the application.
+- Upload the resume first, wait for the site to parse it, then correct the prefill.
+- Send the LLM profile field **names** only, with values filled in locally, where the
+  call does not need values (mapping does not; free-text drafting does).
+- Open collapsed "edit" cards before scanning a page.
+- Check drafted free text for skills or claims not present in the resume.
+- Track LLM token cost per call type.
+
+**Not adopting:** CAPTCHA solving, auto-submit, agent-created ATS accounts and stored
+passwords, leaning "yes" on skill questions.
+
+## 17. Repositories reviewed (2026-12-02)
+
+Partial reads, none run. "Names/README only" means the source was not read.
+ApplyPilot, job-autopilot are AGPL: do not copy their code.
+
+| Repository | Usefulness | Depth |
+|---|---|---|
+| [JasleenMinhas578/fill_up](https://github.com/JasleenMinhas578/fill_up) | High: trap-field skipping, review panel, local mapping-only AI | Source skimmed |
+| [Br1an67/OpenJobAutofill](https://github.com/Br1an67/OpenJobAutofill) | High: values never sent to AI, generic label extraction | Source read in parts |
+| [w4seemdev/Auto-Fill-Forms](https://github.com/w4seemdev/Auto-Fill-Forms) | High: answer rules and safety checks (agent playbook) | Rules read |
+| [Azoo92i/AutoApplyMax](https://github.com/Azoo92i/AutoApplyMax) | High: failure lessons in code comments | Source skimmed |
+| [wadekarg/JobMatchAI](https://github.com/wadekarg/JobMatchAI) | High: visa-phrase warning, H1B badge, field filter | Source read in parts |
+| [LuisMIguelFurlanettoSousa/auto-apply-bot](https://github.com/LuisMIguelFurlanettoSousa/auto-apply-bot) | Partial: PII placeholders, failure codes, cost tracking | Source skimmed |
+| [Pickle-Pixel/ApplyPilot](https://github.com/Pickle-Pixel/ApplyPilot) | Partial: eligibility and salary rules, text validator | Source read in parts |
+| [andrewmillercode/Autofill-Jobs](https://github.com/andrewmillercode/Autofill-Jobs) | Partial: Workday step detection, "Add" loop | Reviewed 2026-09-20 |
+| [BhairavJShah/JobPilot-AI](https://github.com/BhairavJShah/JobPilot-AI) | Partial: unanswered-question queue | Function names only |
+| [ajitsingh98/Auto-Job-Form-Filler-Agent](https://github.com/ajitsingh98/Auto-Job-Form-Filler-Agent) | Partial: human feedback loop | Names only |
+| [garynks/job-app-autofill](https://github.com/garynks/job-app-autofill) | Low: regex field matching | Source read |
+| [lovincyrus/job-autofiller](https://github.com/lovincyrus/job-autofiller) | Low: fixed site mapping | Names/README only |
+| [subramanya1997/Autofill](https://github.com/subramanya1997/Autofill) | Low: substring label matching | Source skimmed |
+| [Anshul439/job-auto-apply](https://github.com/Anshul439/job-auto-apply) | Not relevant: one-click apply on two job sites | README only |
+| [Schlaflied/job-autopilot](https://github.com/Schlaflied/job-autopilot) | Not relevant: outreach and resumes | Names/README only |
+| [FahimFBA/applyforge](https://github.com/FahimFBA/applyforge) | Not relevant: cover letters and emails | README only |

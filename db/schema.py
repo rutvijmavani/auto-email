@@ -37,6 +37,7 @@ from config import (
     RETENTION_PIPELINE_ALERTS,
     RETENTION_SCAN_HEALTH_DAYS,
     RETENTION_ADAPTIVE_POLL_METRICS_DAYS,
+    RETENTION_ATS_SWITCH_DAYS,
     RETENTION_WORKER_SCALING_EVENTS_DAYS,
     RETENTION_CUSTOM_ATS_DIAGNOSTIC,
     DIAGNOSTICS_AUTO_RESOLVED_DAYS,
@@ -214,6 +215,24 @@ def _cleanup_adaptive_poll_metrics(c):
     """adaptive_poll_metrics — one row per company per day, kept RETENTION_ADAPTIVE_POLL_METRICS_DAYS."""
     cutoff = (datetime.now() - timedelta(days=RETENTION_ADAPTIVE_POLL_METRICS_DAYS)).strftime("%Y-%m-%d")
     c.execute("DELETE FROM adaptive_poll_metrics WHERE date < %s", (cutoff,))
+
+
+def _cleanup_ats_switch(c):
+    """ats_switch retention (docs/redetect-safe-switch-design.md): applied and unusable rows age out
+    after RETENTION_ATS_SWITCH_DAYS; pending and rejected rows last as long as their company row."""
+    cutoff = datetime.now(timezone.utc) - timedelta(days=RETENTION_ATS_SWITCH_DAYS)
+    c.execute("""
+        DELETE FROM ats_switch
+        WHERE (status = 'applied'  AND applied_at   < %s)
+           OR (status = 'unusable' AND last_seen_at < %s)
+    """, (cutoff, cutoff))
+    c.execute("""
+        DELETE FROM ats_switch s
+        WHERE (s.source_table = 'prospective_companies'
+               AND NOT EXISTS (SELECT 1 FROM prospective_companies p WHERE p.company = s.row_key))
+           OR (s.source_table = 'company_ats'
+               AND NOT EXISTS (SELECT 1 FROM company_ats ca WHERE ca.id::text = s.row_key))
+    """)
 
 
 def _cleanup_worker_scaling_events(c):
@@ -1268,6 +1287,7 @@ def init_db():
         ("listing_curl_raw",       "TEXT"),
         ("detail_curl_raw",        "TEXT"),
         ("is_monitored",           "BOOLEAN NOT NULL DEFAULT TRUE"),
+        ("last_empty_date",        "DATE"),   # consecutive_empty_days rises at most once per day
     ]:
         c.execute(
             f"ALTER TABLE prospective_companies ADD COLUMN IF NOT EXISTS {col} {defn}"
@@ -2224,6 +2244,29 @@ def init_db():
     # Safe no-op on fresh installs (column already in CREATE TABLE above)
     c.execute("ALTER TABLE company_ats ADD COLUMN IF NOT EXISTS trigger_source TEXT")
     c.execute("ALTER TABLE company_ats ADD COLUMN IF NOT EXISTS stale_since TIMESTAMPTZ")
+    c.execute("ALTER TABLE company_ats ADD COLUMN IF NOT EXISTS last_empty_date DATE")
+    # ats_switch: every ATS change re-detection proposed for a monitored company (db/ats_switch.py)
+    c.execute("""
+        CREATE TABLE IF NOT EXISTS ats_switch (
+            id            BIGSERIAL   PRIMARY KEY,
+            source_table  TEXT        NOT NULL,
+            row_key       TEXT        NOT NULL,
+            company       TEXT,
+            old_platform  TEXT,
+            old_slug      TEXT,
+            new_platform  TEXT        NOT NULL,
+            new_slug      TEXT        NOT NULL,
+            status        TEXT        NOT NULL,
+            old_result    TEXT,
+            new_result    TEXT,
+            new_jobs      INTEGER,
+            created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            last_seen_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            applied_at    TIMESTAMPTZ,
+            reported_at   TIMESTAMPTZ,
+            UNIQUE (source_table, row_key, new_platform, new_slug)
+        )
+    """)
     # Expression index on company_ats.domain: strips the www. prefix so bare-domain
     # lookups match www-prefixed stored values. company_ats.domain stores bare domains
     # (no scheme), so no scheme-stripping is needed here.
@@ -2282,6 +2325,7 @@ def init_db():
     _cleanup_external_api_health(c)
     _cleanup_scan_health(c)
     _cleanup_adaptive_poll_metrics(c)
+    _cleanup_ats_switch(c)
     _cleanup_worker_scaling_events(c)
     _cleanup_pipeline_alerts(c)
     _cleanup_mark_resolved_diagnostics(c)

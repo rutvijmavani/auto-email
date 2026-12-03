@@ -1299,6 +1299,35 @@ def _purge_old_digests():
               f"{JOB_MONITOR_PDF_RETENTION} days")
 
 
+def _ats_switches():
+    """Switches to list in the digest (db/ats_switch); empty on any error."""
+    try:
+        from db.ats_switch import digest_switches
+        return digest_switches()
+    except Exception as exc:
+        print(f"[WARNING] ATS switch list unavailable: {exc}")
+        return []
+
+
+def _build_ats_switch_email(switches):
+    """Pending switches (until resolved) and applied ones (once)."""
+    if not switches:
+        return ""
+    blocks = ""
+    for status, title in (("pending", "ATS switches waiting for your approval (Discover page)"),
+                          ("applied", "ATS switches applied automatically")):
+        items = "".join(
+            f'<p style="font-size:12px;margin:4px 0;">{html_lib.escape(str(s["company"]))}: '
+            f'{html_lib.escape(str(s["old_platform"]))} {html_lib.escape(str(s["old_slug"]))} &rarr; '
+            f'{html_lib.escape(str(s["new_platform"]))} {html_lib.escape(str(s["new_slug"]))} '
+            f'({s["new_jobs"]} jobs)</p>'
+            for s in switches if s["status"] == status
+        )
+        if items:
+            blocks += f'<p style="font-weight:bold;margin:12px 0 4px;">{title}</p>{items}'
+    return blocks
+
+
 def build_monitor_report(new_postings, stats, alerts):
     """
     Build PDF digest and send as email attachment.
@@ -1399,11 +1428,18 @@ def build_monitor_report(new_postings, stats, alerts):
         return {"pdf_generated": False, "email_sent": False}
 
     # ── Send email with PDF attachment ──
+    switches = _ats_switches()
     email_sent = _send_digest_email(
         pdf_path, date_str, len(new_postings), alerts, stats,
-        health_snapshot=health_snap, unverified=unverified,
+        health_snapshot=health_snap, unverified=unverified, ats_switches=switches,
     )
     if email_sent:
+        try:
+            from db.ats_switch import mark_reported as mark_switches_reported
+            mark_switches_reported(
+                [(s["id"], s["applied_at"]) for s in switches if s["status"] == "applied"])
+        except Exception as exc:
+            print(f"[WARNING] ATS switch mark_reported failed: {exc}")
         try:
             from db.company_health import mark_reported
             snap = health_snap or {}
@@ -1416,7 +1452,8 @@ def build_monitor_report(new_postings, stats, alerts):
     return {"pdf_generated": pdf_generated, "email_sent": email_sent}
 
 
-def _send_digest_email(pdf_path, date_str, job_count, alerts, stats, health_snapshot=None, unverified=0):
+def _send_digest_email(pdf_path, date_str, job_count, alerts, stats, health_snapshot=None, unverified=0,
+                       ats_switches=None):
     """Send PDF digest as email attachment."""
     import smtplib
     from email.mime.multipart import MIMEMultipart
@@ -1455,6 +1492,7 @@ def _send_digest_email(pdf_path, date_str, job_count, alerts, stats, health_snap
         f'⚠ {html_lib.escape(str(a["message"]))}</p>'
         for a in alerts if a["level"] in ("warning","error")
       )}
+      {_build_ats_switch_email(ats_switches)}
       {_build_fetch_health_email(health_snapshot, unverified) if health_snapshot else ""}
       {_build_queue_health_section()}
       {_build_api_warning_section()}

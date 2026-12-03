@@ -49,6 +49,7 @@ from config import (
     JOB_MONITOR_REDETECT_DAYS,
     REDIS_DB_MAINTENANCE,
 )
+from db.ats_switch import COMPANY_ATS, PROSPECTIVE, propose
 from db.connection import get_conn
 from logger import get_logger, init_logging
 from workers.heartbeat import Heartbeat
@@ -241,53 +242,26 @@ def _write_last_discovered(conn, fein: str) -> None:
     """, (fein,))
 
 
-def _mark_old_rows_stale(conn, fein: str, new_platform: str, new_slug: "str | None" = None) -> int:
-    """Set stale_since on silent company_ats rows for this FEIN whose ATS identity changed.
-
-    Only marks rows where:
-      - consecutive_empty_days >= JOB_MONITOR_REDETECT_DAYS (they triggered redetect)
-      - stale_since IS NULL (not already marked)
-      - platform != new_platform, OR (same platform, new_slug known) slug != new_slug —
-        a same-platform tenant move (e.g. Greenhouse org renamed) must also
-        count as a change, not just a platform switch, or the old row is
-        never flagged and _upsert_company_ats's is_monitored guard leaves it
-        silently watching the wrong tenant slug forever. Slug is only compared
-        when new_slug is known — a partial redetect (platform, no slug yet)
-        must not mark existing rows stale on the strength of a NULL.
-    Returns count updated.
-    """
-    cur = conn.execute("""
-        UPDATE company_ats
-        SET stale_since = NOW()
+def _silent_company_ats_ids(conn, fein: str) -> list:
+    """Monitored company_ats rows of this FEIN that are silent enough to have triggered redetect."""
+    rows = conn.execute("""
+        SELECT id FROM company_ats
         WHERE employer_fein = %s
-          AND consecutive_empty_days >= %s
+          AND is_monitored = TRUE
           AND stale_since IS NULL
-          AND (
-              platform IS DISTINCT FROM %s
-              OR (%s IS NOT NULL AND slug IS DISTINCT FROM %s)
-          )
-    """, (fein, JOB_MONITOR_REDETECT_DAYS, new_platform, new_slug, new_slug))
-    return cur.rowcount
+          AND consecutive_empty_days >= %s
+    """, (fein, JOB_MONITOR_REDETECT_DAYS)).fetchall()
+    return [r["id"] for r in rows]
 
 
-def _update_prospective_ats(conn, probe_domain: str, new_platform: str, new_slug: str) -> int:
-    """Update prospective_companies in-place with the newly detected ATS.
-
-    Matched by normalized domain. Only updates when platform or slug changed.
-    Sets is_monitored=FALSE to require human review before job monitor picks it up.
-    Returns count updated.
-    """
-    cur = conn.execute("""
-        UPDATE prospective_companies
-        SET ats_platform    = %s,
-            ats_slug        = %s,
-            is_monitored    = FALSE,
-            ats_detected_at = NOW()
+def _prospective_names(conn, domain: str) -> list:
+    """prospective_companies rows matching a normalized domain."""
+    rows = conn.execute("""
+        SELECT company FROM prospective_companies
         WHERE regexp_replace(regexp_replace(LOWER(domain), '^https?://', ''), '^www\\.', '') =
               regexp_replace(regexp_replace(LOWER(%s), '^https?://', ''), '^www\\.', '')
-          AND (%s IS DISTINCT FROM ats_platform OR %s IS DISTINCT FROM ats_slug)
-    """, (new_platform, new_slug, probe_domain, new_platform, new_slug))
-    return cur.rowcount
+    """, (domain,)).fetchall()
+    return [r["company"] for r in rows]
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -402,26 +376,23 @@ def _process_company(fein: str, petition_count: int, trigger: str,
         det_platform = result.get("detected_platform")
         det_slug     = result.get("detected_slug")
 
-        if source in ("company_ats", "prospective") and det_platform:
+        # A new board is tested by db/ats_switch.propose() before anything is changed; a partial
+        # redetect (platform, no slug) decides nothing.
+        if source in ("company_ats", "prospective") and det_platform and det_slug:
             if source == "company_ats":
-                stale_count = _mark_old_rows_stale(conn, fein, det_platform, det_slug)
-                conn.commit()
-                if stale_count:
-                    log.info("fein=%s redetect: marked %d old row(s) stale (new_platform=%s)",
-                             fein, stale_count, det_platform)
-            elif source == "prospective" and det_slug:
+                table, keys = COMPANY_ATS, _silent_company_ats_ids(conn, fein)
+            else:
                 # prospective_companies.domain is matched against fein_domain_map.assigned_domain
                 # (see staleness_checker.py pass 3b) — not public_domain, which probe_domain
                 # prefers when set. Using probe_domain here silently matches 0 rows whenever
                 # public_domain has diverged from the assigned_domain the row was keyed on.
-                updated = _update_prospective_ats(conn, company["assigned_domain"], det_platform, det_slug)
-                conn.commit()
-                if updated:
-                    log.info("fein=%s redetect: updated prospective_companies "
-                             "platform=%s slug=%s", fein, det_platform, det_slug)
-                else:
+                table, keys = PROSPECTIVE, _prospective_names(conn, company["assigned_domain"])
+                if not keys:
                     log.debug("fein=%s redetect: no prospective_companies row matched domain=%s",
                               fein, company["assigned_domain"])
+            conn.commit()   # no open transaction while the boards are fetched
+            for key in keys:
+                propose(table, key, det_platform, det_slug)
 
         # ── Metrics ───────────────────────────────────────────────────────────
         res_careers  = result.get("careers_url")

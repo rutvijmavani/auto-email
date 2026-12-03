@@ -21,7 +21,7 @@ import streamlit as st
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../..")))
 from db.connection import get_conn
 from db.prospective import add_prospective_company
-from db import company_health, discover_priority
+from db import ats_switch, company_health, discover_priority
 from db.company_ats_admin import (
     editable_platforms,
     insert_company_ats_row,
@@ -806,6 +806,35 @@ with st.sidebar:
         st.cache_data.clear()
         st.rerun()
 
+
+# ─────────────────────────────────────────────────────────────────────────────
+# ATS switches waiting for approval (docs/redetect-safe-switch-design.md)
+# ─────────────────────────────────────────────────────────────────────────────
+
+if st.session_state.get("ats_switch_notice"):
+    st.warning(st.session_state.pop("ats_switch_notice"))
+
+pending_ats = ats_switch.pending_switches()
+if pending_ats:
+    with st.expander(f"ATS switches waiting for approval ({len(pending_ats)})", expanded=True):
+        st.caption("Re-detection found a different board. The current one stays in use until you approve.")
+        for sw in pending_ats:
+            info, yes, no = st.columns([6, 1, 1])
+            info.text(
+                f"{sw['company']}\n"
+                f"current: {sw['old_platform']}  {sw['old_slug']}  ({sw['old_result']})\n"
+                f"new:     {sw['new_platform']}  {sw['new_slug']}  ({sw['new_jobs']} jobs)"
+            )
+            approved = yes.button("Approve", key=f"sw_yes_{sw['id']}")
+            rejected = no.button("Reject", key=f"sw_no_{sw['id']}")
+            if approved or rejected:
+                if not (ats_switch.approve if approved else ats_switch.reject)(sw["id"]):
+                    st.session_state["ats_switch_notice"] = (
+                        f"{sw['company']}: nothing changed. The proposal was already resolved, "
+                        "or the company's board changed since it was made."
+                    )
+                st.cache_data.clear()
+                st.rerun()
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Load data

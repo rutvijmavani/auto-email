@@ -57,7 +57,7 @@ from jobs.job_filter import (
     filter_jobs, filter_jobs_title_only, is_us_location,
     is_fresh, make_legacy_content_hash,
 )
-from db.job_monitor import parse_company_ats_key
+from db.job_monitor import count_failed_check, parse_company_ats_key
 from config import (
     JOB_MONITOR_REDETECT_DAYS,
     MONITOR_COVERAGE_ALERT,
@@ -916,6 +916,32 @@ def _enqueue_re_enrichment(company, company_row, result, _r, empty_days, *, log_
         logger.warning("Failed to queue re-enrichment for %r (fein=%s): %s", company, fein, exc)
 
 
+def _enqueue_if_threshold_crossed(company, company_row, result, _r, new_empty):
+    """
+    Re-check the threshold with the just-incremented count — the pre-run check used the old
+    value, so a company that crossed it during this run would be missed for a full day.
+    """
+    if result.get("queued_enrichment"):
+        return
+    if not isinstance(new_empty, int):
+        new_empty = (company_row.get("consecutive_empty_days") or 0) + 1
+    if needs_redetection({**company_row, "consecutive_empty_days": new_empty},
+                         JOB_MONITOR_REDETECT_DAYS):
+        _enqueue_re_enrichment(
+            company, company_row, result, _r,
+            new_empty, log_label="threshold just crossed",
+        )
+
+
+def _count_failure(company, company_row, result, _r):
+    """A failed fetch counts towards re-detection (at most once per day). Never raises."""
+    try:
+        new_empty = count_failed_check(company)
+        _enqueue_if_threshold_crossed(company, company_row, result, _r, new_empty)
+    except Exception as exc:
+        logger.warning("Could not count failed fetch for %r: %s", company, exc)
+
+
 # ─────────────────────────────────────────
 # WORKER — one company per thread call
 # Logic is identical to the original sequential loop body.
@@ -993,6 +1019,7 @@ def _process_company(company_row, position, total, _r=None):
             # custom: validate that the slug parsed to a usable dict
             if platform == "custom" and not isinstance(slug_info, dict):
                 logger.error("custom: invalid slug JSON for %r", company)
+                _count_failure(company, company_row, result, _r)
                 result["failed"]       = 1
                 result["failure_name"] = company
                 return result
@@ -1010,6 +1037,7 @@ def _process_company(company_row, position, total, _r=None):
                 )
                 record_scan(company, platform, SOURCE_MONITOR, failed(STOP_REQUEST_FAILED).report,
                             error=exc)
+                _count_failure(company, company_row, result, _r)
                 result["failed"]       = 1
                 result["failure_name"] = company
                 return result
@@ -1032,6 +1060,7 @@ def _process_company(company_row, position, total, _r=None):
             print(f"  [{position}/{total}] {company} — [ERROR] {e}")
             record_scan(company, platform, SOURCE_MONITOR, failed(STOP_REQUEST_FAILED).report,
                         error=e)
+            _count_failure(company, company_row, result, _r)
             result["failed"]       = 1
             result["failure_name"] = company
             return result
@@ -1086,29 +1115,19 @@ def _process_company(company_row, position, total, _r=None):
         record_scan(company, platform, SOURCE_MONITOR, _report, raw_count=initial_count,
                     valid_count=0, matched_count=0)
         if _report.complete is False and _report.stop_reason != STOP_NO_CONFIG:
-            # An incomplete fetch that returned nothing is a failed scan, not an empty board:
-            # it must not advance the empty-days counter that drives re-detection.
-            # no_config (unusable slug / undiscoverable target) is the exception — that is exactly
-            # what re-detection repairs, so it continues down the empty-results path.
+            # An incomplete fetch that returned nothing is a failed scan, not an empty board.
+            # It still counts towards re-detection: a board that keeps failing is broken.
+            # no_config (unusable slug / undiscoverable target) takes the empty-results path.
             logger.warning("No usable jobs for %r and the fetch was incomplete (stop=%s) — scan failed",
                            company, _report.stop_reason)
+            _count_failure(company, company_row, result, _r)
             result["failed"]       = 1
             result["failure_name"] = company
             print(f"  [{position}/{total}] {company} — fetch incomplete")
             return result
         logger.info("No jobs returned for %r", company)
-        update_company_check(company, found_jobs=False)
-        # Re-check threshold with the just-incremented count — the pre-run check at the
-        # top of this function used the old value, so a company that crossed the threshold
-        # during this run would be missed for a full day without this second check.
-        if not result.get("queued_enrichment"):
-            _new_empty = (company_row.get("consecutive_empty_days") or 0) + 1
-            if needs_redetection({**company_row, "consecutive_empty_days": _new_empty},
-                                  JOB_MONITOR_REDETECT_DAYS):
-                _enqueue_re_enrichment(
-                    company, company_row, result, _r,
-                    _new_empty, log_label="threshold just crossed",
-                )
+        new_empty = update_company_check(company, found_jobs=False)
+        _enqueue_if_threshold_crossed(company, company_row, result, _r, new_empty)
         print(f"  [{position}/{total}] {company} — 0 jobs")
         return result
 
@@ -1562,7 +1581,9 @@ def run_detect_ats(company=None, override_platform=None,
         logger.info("════ --detect-ats (batch) finished ════")
         return
 
-    to_detect = [c for c in companies if needs_redetection(c)]
+    # company_ats rows are re-detected through the enrichment queue; detect_ats works on a company name.
+    to_detect = [c for c in companies
+                 if parse_company_ats_key(c["company"]) is None and needs_redetection(c)]
     if not to_detect:
         print("[OK] All companies have ATS detected.")
         _print_detection_queue_status()

@@ -835,6 +835,16 @@ def _record_fetch_failure(platform: str, company: str, exc: Exception, start_mon
         duration_ms=int((time.monotonic() - start_mono) * 1000),
         error=f"{type(exc).__name__}: {exc}",
     )
+    _count_failed_board(company)
+
+
+def _count_failed_board(company: str) -> None:
+    """A failed fetch counts towards re-detection (at most once per day). Never raises."""
+    try:
+        from db.job_monitor import count_failed_check
+        count_failed_check(company)
+    except Exception as exc:
+        logger.warning("fullscan [%s]: could not count failed fetch (non-fatal): %s", company, exc)
 
 
 def _verify_jobvite_feed(company: str, r, slug_info, valid_jobs: list,
@@ -1091,22 +1101,30 @@ def _run_fullscan(company: str, r, skip_lock: bool = False,
                         _ca_id = int(company[3:])
                     except ValueError:
                         raise ValueError(f"malformed ca: key: {company!r}")
-                    _conn.execute(
-                        "UPDATE company_ats SET slug = %s WHERE id = %s",
-                        (json.dumps(slug_info), _ca_id),
+                    _written = _conn.execute(
+                        "UPDATE company_ats SET slug = %s WHERE id = %s AND slug = %s RETURNING 1",
+                        (json.dumps(slug_info), _ca_id, slug),
+                    ).fetchone()
+                else:
+                    _written = _conn.execute(
+                        "UPDATE prospective_companies SET ats_slug = %s "
+                        "WHERE company = %s AND ats_slug = %s RETURNING 1",
+                        (json.dumps(slug_info), company, slug),
+                    ).fetchone()
+                _conn.commit()
+                if _written:
+                    logger.info(
+                        "fullscan [%s]: persisted updated slug_info for %r "
+                        "(changed keys: %s)",
+                        company, company,
+                        sorted(k for k in slug_info if slug_info.get(k) != _slug_info_before.get(k)),
                     )
                 else:
-                    _conn.execute(
-                        "UPDATE prospective_companies SET ats_slug = %s WHERE company = %s",
-                        (json.dumps(slug_info), company),
+                    logger.info(
+                        "fullscan [%s]: stored slug changed during the fetch, "
+                        "not writing slug_info for %r",
+                        company, company,
                     )
-                _conn.commit()
-                logger.info(
-                    "fullscan [%s]: persisted updated slug_info for %r "
-                    "(changed keys: %s)",
-                    company, company,
-                    sorted(k for k in slug_info if slug_info.get(k) != _slug_info_before.get(k)),
-                )
             except Exception as _slug_exc:
                 logger.warning(
                     "fullscan [%s]: failed to persist updated slug_info: %s",
@@ -1151,6 +1169,8 @@ def _run_fullscan(company: str, r, skip_lock: bool = False,
             raw_count=len(raw_jobs), valid_count=len(valid_jobs),
             duration_ms=int((time.monotonic() - start_mono) * 1000),
         )
+        if _partial_fetch and not valid_jobs:
+            _count_failed_board(company)   # fetch failed and will be retried; still a failed day
 
         if platform == "jobvite" and not _partial_fetch:
             _verify_jobvite_feed(company, r, slug_info, valid_jobs, _report.stop_reason)
