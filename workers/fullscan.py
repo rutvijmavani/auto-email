@@ -1101,22 +1101,30 @@ def _run_fullscan(company: str, r, skip_lock: bool = False,
                         _ca_id = int(company[3:])
                     except ValueError:
                         raise ValueError(f"malformed ca: key: {company!r}")
-                    _conn.execute(
-                        "UPDATE company_ats SET slug = %s WHERE id = %s",
-                        (json.dumps(slug_info), _ca_id),
+                    _written = _conn.execute(
+                        "UPDATE company_ats SET slug = %s WHERE id = %s AND slug = %s RETURNING 1",
+                        (json.dumps(slug_info), _ca_id, slug),
+                    ).fetchone()
+                else:
+                    _written = _conn.execute(
+                        "UPDATE prospective_companies SET ats_slug = %s "
+                        "WHERE company = %s AND ats_slug = %s RETURNING 1",
+                        (json.dumps(slug_info), company, slug),
+                    ).fetchone()
+                _conn.commit()
+                if _written:
+                    logger.info(
+                        "fullscan [%s]: persisted updated slug_info for %r "
+                        "(changed keys: %s)",
+                        company, company,
+                        sorted(k for k in slug_info if slug_info.get(k) != _slug_info_before.get(k)),
                     )
                 else:
-                    _conn.execute(
-                        "UPDATE prospective_companies SET ats_slug = %s WHERE company = %s",
-                        (json.dumps(slug_info), company),
+                    logger.info(
+                        "fullscan [%s]: stored slug changed during the fetch, "
+                        "not writing slug_info for %r",
+                        company, company,
                     )
-                _conn.commit()
-                logger.info(
-                    "fullscan [%s]: persisted updated slug_info for %r "
-                    "(changed keys: %s)",
-                    company, company,
-                    sorted(k for k in slug_info if slug_info.get(k) != _slug_info_before.get(k)),
-                )
             except Exception as _slug_exc:
                 logger.warning(
                     "fullscan [%s]: failed to persist updated slug_info: %s",

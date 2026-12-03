@@ -119,6 +119,21 @@ def _still_on(row, platform, slug) -> bool:
         row["slug"] == slug or same_board(platform, slug, row["platform"], row["slug"]))
 
 
+def _is_rejected(conn, source_table, row_key, new_platform, new_slug, lock=False) -> bool:
+    """
+    True when this board was already rejected, under any spelling of its slug. lock=True holds the
+    company's proposals for the platform, so reject() cannot run between this check and the write.
+    """
+    suffix = " FOR UPDATE" if lock else ""
+    rows = conn.execute("""
+        SELECT new_slug, status FROM ats_switch
+        WHERE source_table = %s AND row_key = %s AND new_platform = %s
+    """ + suffix, (source_table, row_key, new_platform)).fetchall()
+    return any(r["status"] == REJECTED
+               and same_board(new_platform, r["new_slug"], new_platform, new_slug)
+               for r in rows)
+
+
 def _retire_other_pending(conn, source_table, row_key, new_platform, new_slug):
     """After a switch is applied, older proposals for the company must not overwrite it."""
     conn.execute("""
@@ -177,12 +192,7 @@ def propose(source_table, row_key, new_platform, new_slug):
         row = _load_row(conn, source_table, row_key)
         if not row or same_board(row["platform"], row["slug"], new_platform, new_slug):
             return None
-        rejected = conn.execute("""
-            SELECT 1 FROM ats_switch
-            WHERE source_table = %s AND row_key = %s AND new_platform = %s AND new_slug = %s
-              AND status = %s
-        """, (source_table, row_key, new_platform, new_slug, REJECTED)).fetchone()
-        if rejected:
+        if _is_rejected(conn, source_table, row_key, new_platform, new_slug):
             return None
         conn.commit()   # no open transaction while fetching
 
@@ -197,12 +207,7 @@ def propose(source_table, row_key, new_platform, new_slug):
         if not _still_on(current, row["platform"], row["slug"]):
             logger.info("ats_switch: %r changed board during the probe, deciding nothing", name)
             return None
-        existing = conn.execute("""
-            SELECT status FROM ats_switch
-            WHERE source_table = %s AND row_key = %s AND new_platform = %s AND new_slug = %s
-            FOR UPDATE
-        """, (source_table, row_key, new_platform, new_slug)).fetchone()
-        if existing and existing["status"] == REJECTED:
+        if _is_rejected(conn, source_table, row_key, new_platform, new_slug, lock=True):
             return None
         status = decide(new_result, old_result, row["platform"] == new_platform, current["empty_days"])
         if status is None:
@@ -245,10 +250,16 @@ def approve(switch_id) -> bool:
     """
     conn = get_conn()
     try:
-        s = conn.execute("SELECT * FROM ats_switch WHERE id = %s", (switch_id,)).fetchone()
+        key = conn.execute("SELECT source_table, row_key FROM ats_switch WHERE id = %s",
+                           (switch_id,)).fetchone()
+        if not key:
+            return False
+        # Company row first, then the switch row (the same order as propose()). The proposal is
+        # read only now: propose() may have refreshed its old board before the lock was granted.
+        current = _load_row(conn, key["source_table"], key["row_key"], lock=True)
+        s = conn.execute("SELECT * FROM ats_switch WHERE id = %s FOR UPDATE", (switch_id,)).fetchone()
         if not s:
             return False
-        current = _load_row(conn, s["source_table"], s["row_key"], lock=True)
         stale = not _still_on(current, s["old_platform"], s["old_slug"])
         claimed = conn.execute("""
             UPDATE ats_switch

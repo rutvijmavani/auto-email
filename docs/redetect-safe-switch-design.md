@@ -106,6 +106,11 @@ same slug): its jobs would be stored under the wrong name.
 - The company row is locked and re-read after the board probes and before an approval. A proposal made
   against a board the company has since left is not applied (approval marks it unusable).
 - A rejection made while the boards are being probed is kept.
+- A rejection covers the board, not the exact slug text: rejected rows are compared with `same_board()`.
+- Approval locks the company row first, then re-reads the proposal under lock, so a proposal refreshed in
+  the meantime is judged and applied with its new values.
+- A scan or fullscan that changes `slug_info` writes it back only if the stored slug is still the one it
+  read before fetching, so it cannot undo a switch made during the fetch.
 - Applying a switch marks the company's other pending proposals unusable.
 - A pending proposal can still apply by itself when its old board later breaks and the platform is the
   same: that is the agreed automatic repair (kept).
