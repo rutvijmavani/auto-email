@@ -61,6 +61,23 @@ def _pg_params() -> dict:
 # HELPERS
 # ─────────────────────────────────────────
 
+def _pg_tool(name: str) -> str:
+    """
+    Path of a Postgres client tool (pg_dump, ...).  PG_BIN_DIR (in .env or the
+    environment) names the folder to take it from, e.g. /usr/pgsql-18/bin when
+    several Postgres versions are installed; unset or empty means the tool found
+    on PATH.  A pg_dump older than the server refuses to dump it, so the tool must
+    come from the server's version or newer.  Call after _pg_params() (loads .env).
+    """
+    folder = os.environ.get("PG_BIN_DIR", "").strip()
+    if not folder:
+        return name
+    tool = Path(folder) / name
+    if not tool.is_file():
+        raise RuntimeError(f"PG_BIN_DIR={folder} has no {name}")
+    return str(tool)
+
+
 def backup_postgres(dest: Path) -> None:
     """
     Dump PostgreSQL database to a compressed file using pg_dump (-Fc).
@@ -74,7 +91,7 @@ def backup_postgres(dest: Path) -> None:
         env["PGPASSWORD"] = params["password"]
 
     cmd = [
-        "pg_dump",
+        _pg_tool("pg_dump"),
         "-h", params["host"],
         "-p", params["port"],
         "-U", params["user"],

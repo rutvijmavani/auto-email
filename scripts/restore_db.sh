@@ -142,6 +142,11 @@ PY
 
 export PGPASSWORD="$PG_PASS"
 
+# Folder of the Postgres client tools (same PG_BIN_DIR setting as backup_db.py);
+# empty = tools from PATH.  pg_restore must be the server's version or newer.
+PG_BIN_DIR="$(python3 -c 'import os; from dotenv import load_dotenv; load_dotenv(); print(os.environ.get("PG_BIN_DIR", "").strip())')"
+PG_RESTORE="${PG_BIN_DIR:+$PG_BIN_DIR/}pg_restore"
+
 echo "[INFO] Target: postgresql://$PG_USER@$PG_HOST:$PG_PORT/$PG_DB"
 echo ""
 
@@ -152,7 +157,7 @@ if [ "$EXT" = "dump" ]; then
     # ── PostgreSQL custom-format restore ──────────────────────────────────────
     echo "[RESTORE] Running pg_restore..."
 
-    pg_restore \
+    "$PG_RESTORE" \
         -h "$PG_HOST" \
         -p "$PG_PORT" \
         -U "$PG_USER" \
