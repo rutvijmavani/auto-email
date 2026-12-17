@@ -1,0 +1,186 @@
+"""The questions: which stored answer a question on a form means, and what a submitted form teaches.
+
+This is the part that loads the models. The data itself is kept by tables.py.
+See docs/autofill-question-matching-design.md for the pipeline.
+"""
+import os
+import re
+import time
+
+os.environ["HF_HUB_OFFLINE"] = "1"
+import numpy as np  # noqa: E402
+from sentence_transformers import CrossEncoder, SentenceTransformer  # noqa: E402
+
+import monitor  # noqa: E402
+from vector_search import make_index  # noqa: E402
+from choose import choose  # noqa: E402
+from tables import DATA, Store, clean, read_pairs, same_value, write_pairs  # noqa: E402
+
+MODELS = os.environ.get("AUTOFILL_MODEL_DIR", os.path.join(os.path.expanduser("~"), "autofill-runtime", "models"))
+QUORA = os.environ.get("AUTOFILL_QUORA", "m_quora_2b")
+TOP_N = int(os.environ.get("AUTOFILL_TOP_N", "5"))
+THRESHOLD = float(os.environ.get("AUTOFILL_THRESHOLD", "0.5"))
+NAME_ENDINGS = set(os.environ.get(
+    "AUTOFILL_NAME_ENDINGS", "usa,us,inc,llc,ltd,corp,corporation,co").split(","))
+TRAINED = os.path.join(DATA, "model")  # written by night.py when a training passes its check
+SECRET = re.compile(r"password|passcode|verification code|security (answer|code)|social security|\bssn\b|"
+                    r"national id|passport|tax id|card number|date of birth", re.I)
+
+
+def generic(question, company):
+    """The hiring company's name becomes "this company"."""
+    question = clean(question)
+    if company:
+        # the page says "DoorDash USA", the question only "DoorDash": try the full name first
+        short = " ".join(w for w in company.split() if w.lower().strip(".,") not in NAME_ENDINGS)
+        for name in dict.fromkeys(n for n in (company, short.rstrip(",")) if n):
+            question = re.sub(r"(?<!\w)%s(?!\w)" % re.escape(name), "this company", question, flags=re.I)
+    return question
+
+
+class Matcher:
+    def __init__(self):
+        started = time.time()
+        self.emb = SentenceTransformer(os.path.join(MODELS, "m_emb"), device="cpu", model_kwargs={"dtype": "float32"})
+        folder = TRAINED if os.path.isdir(TRAINED) else os.path.join(MODELS, QUORA)
+        self.version = (time.strftime("trained %Y-%m-%d %H:%M", time.localtime(os.path.getmtime(folder)))
+                        if folder == TRAINED else QUORA)
+        self.quora = CrossEncoder(folder, device="cpu", model_kwargs={"dtype": "float32"})
+        self.quora.model.eval()
+        # picks a dropdown choice when no choice has the stored text (choose.py)
+        self.nli = CrossEncoder(os.path.join(MODELS, "m_nli"), device="cpu", model_kwargs={"dtype": "float32"})
+        self.entails = next(i for i, name in self.nli.model.config.id2label.items() if name.lower() == "entailment")
+        self.vectors = {}
+        self.store = Store()
+        self.index = make_index(self.store, self.embed)
+        self.index.sync()
+        print("models ready in %.0f s (quora: %s)" % (time.time() - started, folder), flush=True)
+
+    def embed(self, texts):
+        new = [t for t in dict.fromkeys(texts) if t not in self.vectors]
+        if new:
+            for t, v in zip(new, self.emb.encode(new, normalize_embeddings=True, show_progress_bar=False)):
+                self.vectors[t] = v
+        return np.array([self.vectors[t] for t in texts])
+
+    def top_roots(self, question):
+        """Top n different roots, each by its best-scoring wording."""
+        own = self.store.root_of.get(question.lower())
+        seen, out = set(), []
+        for text in self.index.nearest(question):
+            root = self.store.root_of.get(text.lower())
+            if root is not None and root not in seen and root != own:
+                seen.add(root)
+                out.append((root, self.store.texts[text.lower()]))
+            if len(out) == TOP_N:
+                break
+        return out
+
+    def scores(self, pairs):
+        """Both orders; the second order only when the first passes."""
+        if not pairs:
+            return []
+        first = [float(x) for x in self.quora.predict(pairs, batch_size=8, show_progress_bar=False)]
+        second = [None] * len(pairs)
+        keep = [i for i, s in enumerate(first) if s >= THRESHOLD]
+        if keep:
+            back = self.quora.predict([(pairs[i][1], pairs[i][0]) for i in keep], batch_size=8,
+                                      show_progress_bar=False)
+            for i, s in zip(keep, back):
+                second[i] = float(s)
+        return list(zip(first, second))
+
+    def fill(self, company, questions):
+        self.store.load()
+        answers, waiting = [], []
+        for q in questions:
+            text = generic(q.get("label"), company)
+            if not text or SECRET.search(text):
+                continue
+            if q.get("sign"):  # "I certify ... [text]": the signature, not a question to match
+                answers.append({"id": q["id"], "value": self.store.legal_name(), "root": "", "how": "stored"})
+                continue
+            if text.lower() in self.store.suspended:   # the admin has not decided yet (4.3): blank, never guess
+                answers.append({"id": q["id"], "value": "", "root": "", "how": "link suspended"})
+                continue
+            root = self.store.root_of.get(text.lower())
+            if root and self.store.value(root):
+                answers.append({"id": q["id"], "value": self.store.value(root), "root": root, "how": "stored"})
+            else:
+                waiting.append((q["id"], text))
+        # one model call for the whole page
+        candidates = [self.top_roots(text) for _, text in waiting]
+        scores = self.scores([(text, saved) for (_, text), cands in zip(waiting, candidates) for _, saved in cands])
+        pair_rows = read_pairs()
+        known = {(r["new"], r["saved"]) for r in pair_rows}
+        at = 0
+        for (field, text), cands in zip(waiting, candidates):
+            mine = scores[at:at + len(cands)]
+            at += len(cands)
+            good = [(min(s), root, saved) for (root, saved), s in zip(cands, mine)
+                    if s[1] is not None and min(s) >= THRESHOLD]
+            best = max(good) if good else None
+            for (root, saved), s in zip(cands, mine):
+                if (text, saved) not in known:
+                    known.add((text, saved))
+                    pair_rows.append({"new": text, "saved": saved, "score_new_first": "%.3f" % s[0],
+                                      "score_saved_first": "" if s[1] is None else "%.3f" % s[1],
+                                      "quora": "same" if s[1] is not None and min(s) >= THRESHOLD else "different",
+                                      "model": self.version,
+                                      "picked": "yes" if best and best[2] == saved else ""})
+            if text.lower() not in self.store.root_of:
+                self.store.add(text)
+            value = self.store.value(best[1]) if best else ""
+            answers.append({"id": field, "value": value, "root": best[1] if value else "",
+                            "how": "matched: %s (%.2f)" % (best[2], best[0]) if value else "no match"})
+        self.store.save_learned()
+        write_pairs(pair_rows)
+        return {"answers": answers}
+
+    def implies(self, pairs):
+        scores = np.exp(np.array(self.nli.predict(pairs, batch_size=8, show_progress_bar=False)))
+        return (scores / scores.sum(axis=1, keepdims=True))[:, self.entails].tolist()
+
+    def pick(self, company, body):
+        """Which of the list's choices means the stored answer."""
+        option, method = choose(generic(body.get("label"), company), clean(body.get("value")),
+                                body.get("root") or "", body.get("options") or [], self.implies)
+        return {"option": option, "method": method}
+
+    def save(self, company, answers):
+        """What was on the form when it was submitted. The latest save wins."""
+        self.store.load()
+        saved = 0
+        events = []   # prefilled answers of this application, for the wording monitor (4.3)
+        for a in answers:
+            text, value = generic(a.get("label"), company), clean(a.get("value"))
+            if not text or not value or SECRET.search(text):
+                continue
+            key = text.lower()
+            if key not in self.store.root_of:
+                self.store.add(text)
+            if key in self.store.suspended:   # nothing was prefilled; the answer waits for the admin's decision
+                continue
+            root, row, picked = self.store.root_of[key], self.store.row(key), a.get("root") or ""
+            if a.get("filled"):
+                writer = (self.store.origins.get(picked or root) or {}).get("written_by")
+                events.extend(monitor.events_for(row["wording"], writer, not a.get("kept"), clean(a.get("from")),
+                                                 value, a.get("method") or ""))
+            new_wording = row is not None and root not in self.store.fields and not self.store.value(root)
+            if a.get("kept"):  # the prefill was left as it was: the stored value does not change
+                if new_wording and picked and picked != root:
+                    row["root"] = picked  # the new wording joins the picked answer
+                    self.store.root_of[key] = picked
+                    self.store.save_learned()
+                    for saved_wording in self.store.picked_saved(row["wording"])[:1]:   # who it was joined to (11.3)
+                        self.store.storage.add_link(row["wording"], saved_wording)
+            elif not same_value(value, self.store.value(root)):
+                self.store.save_learned()   # the wording must exist before the answer can remember it
+                self.store.set_value(root, value, row["wording"])
+            self.store.save_learned()
+            saved += 1
+        self.index.sync()   # a wording saved just now gets its vector (database index only has work to do here)
+        for wording in monitor.record(self.store, events):
+            print("[monitor] most users change what %r fills: its link is suspended until you decide" % wording,
+                  flush=True)
+        return {"saved": saved}

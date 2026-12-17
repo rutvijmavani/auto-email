@@ -1,0 +1,340 @@
+[
+ {
+  "name": "Oracle's own careers page: every clue says Oracle",
+  "record": {
+   "names": {
+    "ldOrganization": [
+     "Oracle"
+    ],
+    "ogSite": [
+     "Oracle"
+    ],
+    "copyright": [
+     "Oracle Privacy / Do Not Sell My Info Ad Choices Career"
+    ],
+    "titleParts": [
+     "Intern Conversion",
+     "Application Software Engineer",
+     "Oracle Careers"
+    ]
+   },
+   "titles": [
+    "Intern Conversion - Application Software Engineer"
+   ],
+   "text": "Oracle is hiring. Work at Oracle."
+  },
+  "company": "Oracle",
+  "title": "Intern Conversion - Application Software Engineer"
+ },
+ {
+  "name": "A careers-site label is not the company: the text says JPMorgan Chase",
+  "record": {
+   "names": {
+    "ldOrganization": [
+     "JPMC Candidate Experience page"
+    ],
+    "ogSite": [
+     "JPMC Candidate Experience page"
+    ],
+    "copyright": [
+     "JPMorgan Chase & Co."
+    ],
+    "titleParts": [
+     "Portfolio Solutions & Research Support Associate",
+     "JPMC Candidate Experience page Careers"
+    ]
+   },
+   "titles": [
+    "Portfolio Solutions & Research Support Associate"
+   ],
+   "text": "JPMorgan Chase & Co. is a leader. Chase serves. JPMorgan Chase & Co. offers. JPMorgan Chase & Co hires. Chase. Chase. J.P. Morgan. JPMorgan JPMorgan JPMorgan JPMorgan. JPMC"
+  },
+  "company": "JPMorgan Chase & Co",
+  "title": "Portfolio Solutions & Research Support Associate"
+ },
+ {
+  "name": "A job title that holds a company-like name is not the company",
+  "record": {
+   "names": {
+    "ldOrganization": [
+     "Ramp"
+    ],
+    "ogSite": [],
+    "titleParts": [
+     "Chief Compliance Officer, Ramp Advisory LLC",
+     "Ramp"
+    ]
+   },
+   "titles": [
+    "Chief Compliance Officer, Ramp Advisory LLC"
+   ],
+   "text": "Join Ramp. Ramp Advisory LLC is a Ramp company. Ramp builds finance tools. Chief Compliance Officer, Ramp Advisory LLC"
+  },
+  "company": "Ramp",
+  "title": "Chief Compliance Officer, Ramp Advisory LLC"
+ },
+ {
+  "name": "A street address in the page title is not the company",
+  "record": {
+   "names": {
+    "ldOrganization": [
+     "Rivian"
+    ],
+    "ogSite": [
+     "United States Careers (External)"
+    ],
+    "titleParts": [
+     "Early Career - Finance Associate, EDV Program in Irvine, California",
+     "Careers at 14600 Myford (Irvine California)"
+    ]
+   },
+   "titles": [
+    "Early Career - Finance Associate, EDV Program"
+   ],
+   "text": "Rivian builds vehicles. At Rivian we care. Rivian is an equal opportunity employer. Irvine, California"
+  },
+  "company": "Rivian",
+  "title": "Early Career - Finance Associate, EDV Program"
+ },
+ {
+  "name": "A long legal name is cut down to what the description says",
+  "record": {
+   "names": {
+    "fetched": [
+     "611 salesforce.com India Private Limited"
+    ]
+   },
+   "titles": [
+    "Engineer"
+   ],
+   "text": "Salesforce is the leader. At Salesforce we build. Join Salesforce. Salesforce Salesforce Salesforce Salesforce Salesforce Salesforce. India. India. India."
+  },
+  "company": "salesforce"
+ },
+ {
+  "name": "A small word of the page title, said often in sentences, is not the company",
+  "record": {
+   "names": {
+    "titleParts": [
+     "Job Application for 3P Revenue Accounting & Reporting",
+     "Anthropic"
+    ],
+    "ogSite": []
+   },
+   "titles": [
+    "3P Revenue Accounting & Reporting"
+   ],
+   "text": "Anthropic is a mission. Join Anthropic. We look for people who care for users, for safety, for the world and for you."
+  },
+  "company": "Anthropic",
+  "title": "3P Revenue Accounting & Reporting"
+ },
+ {
+  "name": "Spaces and punctuation are ignored, so JPMorganChase and JPMorgan Chase count together",
+  "record": {
+   "names": {
+    "ldOrganization": [
+     "JPMorgan Chase & Co."
+    ]
+   },
+   "titles": [
+    "Engineer"
+   ],
+   "text": "JPMorganChase is a leader. We hire. Join JPMorgan-Chase today. Not a trampoline."
+  },
+  "company": "JPMorgan Chase"
+ },
+ {
+  "name": "A page title is used only when no strong clue is said in the text",
+  "record": {
+   "names": {
+    "copyright": [
+     "Workday"
+    ],
+    "titleParts": [
+     "Engineer",
+     "Acme"
+    ]
+   },
+   "titles": [
+    "Engineer"
+   ],
+   "text": "Acme builds rockets. Join Acme."
+  },
+  "company": "Acme"
+ },
+ {
+  "name": "A name inside a longer word is not counted",
+  "record": {
+   "names": {
+    "ogSite": [
+     "Ramp"
+    ]
+   },
+   "titles": [
+    "Engineer"
+   ],
+   "text": "We jump on a trampoline. Trampolines are fun. A tramp walks."
+  },
+  "company": ""
+ },
+ {
+  "name": "A name the text never says gives nothing",
+  "record": {
+   "names": {
+    "address": [
+     "lucidmotors"
+    ]
+   },
+   "titles": [
+    "Engineer"
+   ],
+   "text": "We build great cars. Apply now."
+  },
+  "company": ""
+ },
+ {
+  "name": "A form inside a frame: the page around it names the company (General Dynamics), the job page's text says it",
+  "record": {
+   "names": {
+    "copyright": [
+     "General Dynamics Mission Systems, Inc."
+    ],
+    "logoAlt": [
+     "General Dynamics Mission Systems"
+    ],
+    "titleParts": [
+     "Find a Job",
+     "General Dynamics Mission Systems Basic Information",
+     "Solutions Architect"
+    ]
+   },
+   "titles": [
+    "Solutions Architect - Active Secret clearance - CA&I"
+   ],
+   "text": "Basic Information. General Dynamics Mission Systems is hiring. Join General Dynamics Mission Systems."
+  },
+  "company": "General Dynamics Mission Systems",
+  "title": ""
+ },
+ {
+  "name": "A logo text of 'Company Logo' is no company, though the word 'company' is in every text",
+  "record": {
+   "names": {
+    "ogSite": [
+     "SiriusXM Careers"
+    ],
+    "logoAlt": [
+     "Company",
+     "logo"
+    ]
+   },
+   "titles": [
+    "Senior Software Engineer"
+   ],
+   "text": "Our company is hiring. The company values you. Join SiriusXM today."
+  },
+  "company": "SiriusXM",
+  "title": "Senior Software Engineer"
+ },
+ {
+  "name": "The site's own label seen again in its calls is not a mention: the sentence that says JPMorgan Chase is",
+  "record": {
+   "names": {
+    "ogSite": [
+     "JPMC Candidate Experience page"
+    ],
+    "copyright": [
+     "JPMorgan Chase & Co."
+    ],
+    "titleParts": [
+     "Analyst",
+     "JPMC Candidate Experience page Careers"
+    ]
+   },
+   "titles": [
+    "Analyst"
+   ],
+   "text": "JPMC Candidate Experience page\nJPMorgan Chase & Co. respects your preferences.\nCareers at Chase"
+  },
+  "company": "JPMorgan Chase & Co",
+  "title": "Analyst"
+ },
+ {
+  "name": "Lever job (real page): the tab title holds the company, the heading does not",
+  "record": {
+   "names": {
+    "ldOrganization": [
+     "Onehouse"
+    ],
+    "ogSite": [],
+    "titleParts": [
+     "Onehouse",
+     "Software Engineer (US)"
+    ]
+   },
+   "titles": [
+    "Onehouse - Software Engineer (US)",
+    "Software Engineer (US)",
+    "Software Engineer (US)"
+   ],
+   "text": "Onehouse is hiring. Software Engineer (US) Onehouse builds data."
+  },
+  "company": "Onehouse",
+  "title": "Software Engineer (US)"
+ },
+ {
+  "name": "A title that opens with 'Job Application for' keeps only the job",
+  "record": {
+   "names": {
+    "titleParts": [
+     "Job Application for Engineer"
+    ],
+    "ogSite": [
+     "Acme"
+    ]
+   },
+   "titles": [
+    "Job Application for Engineer"
+   ],
+   "text": "Acme is hiring. Engineer"
+  },
+  "company": "Acme",
+  "title": "Engineer"
+ },
+ {
+  "name": "A tab title that only names the site's careers is no job title",
+  "record": {
+   "names": {
+    "titleParts": [
+     "Acme Careers"
+    ]
+   },
+   "titles": [
+    ""
+   ],
+   "text": "Acme"
+  },
+  "company": "",
+  "title": ""
+ },
+ {
+  "name": "A title that starts with 'Application' is kept whole",
+  "record": {
+   "names": {
+    "titleParts": [
+     "Application Software Engineer"
+    ],
+    "ogSite": [
+     "Acme"
+    ]
+   },
+   "titles": [
+    "Application Software Engineer"
+   ],
+   "text": "Acme is hiring. x"
+  },
+  "company": "Acme",
+  "title": "Application Software Engineer"
+ }
+]

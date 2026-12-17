@@ -1,0 +1,293 @@
+{
+ "page_errors": [],
+ "reports": [
+  {
+   "fields": [
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "",
+     "label": "First Name",
+     "options": [],
+     "required": true,
+     "type": "text",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "",
+     "label": "Last Name",
+     "options": [],
+     "required": true,
+     "type": "text",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "",
+     "label": "Email",
+     "options": [],
+     "required": true,
+     "type": "email",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "",
+     "label": "Phone",
+     "options": [],
+     "required": false,
+     "type": "tel",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": true,
+     "group": "",
+     "label": "Preferred Name",
+     "options": [],
+     "required": false,
+     "type": "text",
+     "value": "Sam"
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "",
+     "label": "LinkedIn Profile",
+     "options": [],
+     "required": false,
+     "type": "text",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "",
+     "label": "Why Acme?",
+     "options": [],
+     "required": false,
+     "type": "textarea",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "",
+     "label": "Resume/CV",
+     "options": [],
+     "required": true,
+     "type": "file",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "",
+     "label": "Are you legally authorized to work in the United States?",
+     "options": [
+      "Yes",
+      "No"
+     ],
+     "required": true,
+     "type": "combobox",
+     "value": ""
+    },
+    {
+     "choices_note": "no list appeared",
+     "filled": false,
+     "group": "",
+     "label": "Location (City)",
+     "options": [],
+     "required": true,
+     "type": "combobox",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "",
+     "label": "Which state do you live in?",
+     "options": [
+      "Massachusetts",
+      "New Jersey",
+      "Texas"
+     ],
+     "required": true,
+     "type": "combobox",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "",
+     "label": "I acknowledge the privacy notice",
+     "options": [
+      "Acknowledge"
+     ],
+     "required": true,
+     "type": "combobox",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "",
+     "label": "Company name",
+     "options": [],
+     "required": true,
+     "type": "text",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "",
+     "label": "Title",
+     "options": [],
+     "required": true,
+     "type": "text",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "",
+     "label": "Start date month",
+     "options": [
+      "Select...",
+      "January",
+      "February",
+      "June",
+      "December"
+     ],
+     "required": true,
+     "type": "select",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "",
+     "label": "Start date year",
+     "options": [],
+     "required": true,
+     "type": "text",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "",
+     "label": "End date month",
+     "options": [
+      "Select...",
+      "January",
+      "February",
+      "June",
+      "December"
+     ],
+     "required": true,
+     "type": "select",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "",
+     "label": "End date year",
+     "options": [],
+     "required": true,
+     "type": "text",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "",
+     "label": "Current role",
+     "options": [],
+     "required": false,
+     "type": "checkbox",
+     "value": ""
+    },
+    {
+     "choices_note": "no list appeared",
+     "filled": false,
+     "group": "",
+     "label": "School",
+     "options": [],
+     "required": false,
+     "type": "combobox",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "",
+     "label": "Degree",
+     "options": [
+      "Bachelor's Degree",
+      "Master's Degree",
+      "Doctor of Philosophy (Ph.D.)"
+     ],
+     "required": false,
+     "type": "combobox",
+     "value": ""
+    },
+    {
+     "choices_note": "no list appeared",
+     "filled": false,
+     "group": "",
+     "label": "Discipline",
+     "options": [],
+     "required": false,
+     "type": "combobox",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "",
+     "label": "I certify that my answers are true. Type your full name",
+     "options": [],
+     "required": true,
+     "type": "text",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "",
+     "label": "Social Security Number",
+     "options": [],
+     "required": false,
+     "type": "text",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "Consent",
+     "label": "I consent to the processing of my data",
+     "options": [],
+     "required": true,
+     "type": "checkbox",
+     "value": ""
+    }
+   ],
+   "step": "",
+   "totals": {
+    "changed": 0,
+    "fields": 25,
+    "filled": 1,
+    "required_empty": 16,
+    "skipped_hidden": 1,
+    "unlabelled": 0
+   }
+  }
+ ]
+}

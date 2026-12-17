@@ -1,0 +1,93 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Job Application for Engineer at Acme</title></head>
+<body>
+<nav><label for="site_search">Search jobs</label><input id="site_search" type="text"></nav>
+<main>
+<form id="application">
+  <label for="first_name">First Name *</label><input id="first_name" type="text" required>
+  <label for="last_name">Last Name *</label><input id="last_name" type="text" required>
+  <label for="email">Email *</label><input id="email" type="email" required>
+  <label for="phone">Phone</label><input id="phone" type="tel">
+  <label for="preferred">Preferred Name</label><input id="preferred" type="text" value="Sam">
+  <label for="linkedin">LinkedIn Profile</label><input id="linkedin" type="text">
+  <label for="why">Why Acme?</label><textarea id="why"></textarea>
+
+  <div class="field"><label id="resume-label">Resume/CV *</label>
+    <input id="resume" type="file"></div>
+
+  <!-- dropdown that opens with its whole list -->
+  <div><label for="auth">Are you legally authorized to work in the United States? *</label>
+    <div class="control"><div class="value"><input id="auth" role="combobox" aria-required="true"
+      data-options="Yes|No"></div></div></div>
+
+  <!-- dropdown that shows results only after typing -->
+  <div><label for="location">Location (City) *</label>
+    <div class="control"><div class="value"><input id="location" role="combobox" aria-required="true"
+      data-search data-options="Austin, Texas, United States|Boston, Massachusetts, United States|Dallas, Texas, United States"></div></div></div>
+
+  <div><label for="state">Which state do you live in? *</label>
+    <div class="control"><div class="value"><input id="state" role="combobox" aria-required="true"
+      data-options="Massachusetts|New Jersey|Texas"></div></div></div>
+
+  <div><label for="ack">I acknowledge the privacy notice *</label>
+    <div class="control"><div class="value"><input id="ack" role="combobox" aria-required="true"
+      data-options="Acknowledge"></div></div></div>
+
+  <!-- jobs: one block to begin with; "Add another" brings the next one a moment later -->
+  <div class="employment--container"><h3>Employment</h3>
+    <div class="employment-form" id="job-0"></div>
+    <button type="button" id="add-job">Add another</button></div>
+
+  <div class="education--container"><h3>Education</h3>
+    <div class="education--form">
+      <label for="school--0">School</label>
+      <div class="control"><div class="value"><input id="school--0" role="combobox"
+        data-search data-options="State University|Tech Institute|Other"></div></div>
+      <label for="degree--0">Degree</label>
+      <div class="control"><div class="value"><input id="degree--0" role="combobox"
+        data-options="Bachelor's Degree|Master's Degree|Doctor of Philosophy (Ph.D.)"></div></div>
+      <label for="discipline--0">Discipline</label>
+      <div class="control"><div class="value"><input id="discipline--0" role="combobox"
+        data-search data-options="Computer Science|History"></div></div>
+    </div>
+    <button type="button" id="add-school">Add another</button></div>
+
+  <label for="signature">I certify that my answers are true. Type your full name *</label>
+  <input id="signature" type="text" required>
+
+  <label for="secret">Social Security Number</label><input id="secret" type="text">
+  <input type="text" id="trap" aria-hidden="true" aria-label="Leave empty">
+
+  <fieldset><legend>Consent</legend>
+    <label><input id="consent" type="checkbox" required> I consent to the processing of my data</label></fieldset>
+
+  <button type="submit">Submit application</button>
+</form>
+</main>
+<script src="/parts/combobox.js"></script>
+<script>
+const MONTHS = '<option value="">Select...</option><option value="1">January</option><option value="2">February</option><option value="6">June</option><option value="12">December</option>';
+const job = (n) => `
+  <label for="company-name-${n}">Company name *</label><input id="company-name-${n}" type="text" required>
+  <label for="title-${n}">Title *</label><input id="title-${n}" type="text" required>
+  <label for="start-date-month-${n}">Start date month *</label><select id="start-date-month-${n}" required>${MONTHS}</select>
+  <label for="start-date-year-${n}">Start date year *</label><input id="start-date-year-${n}" type="text" maxlength="4" required>
+  <label for="end-date-month-${n}">End date month</label><select id="end-date-month-${n}" aria-required="true">${MONTHS}</select>
+  <label for="end-date-year-${n}">End date year</label><input id="end-date-year-${n}" type="text" maxlength="4" aria-required="true">
+  <input id="current-role-${n}_1" name="current-role-${n}" type="checkbox"><label for="current-role-${n}_1">Current role</label>`;
+const addJob = () => {
+  const n = document.querySelectorAll('.employment-form').length;
+  const block = document.createElement('div');
+  block.className = 'employment-form';
+  block.innerHTML = job(n);
+  document.getElementById('add-job').before(block);
+  // ticking "Current role" switches the end date off, as the real page does
+  block.querySelector('input[type="checkbox"]').addEventListener('change', (e) => {
+    block.querySelectorAll('[id^="end-date"]').forEach((box) => { box.disabled = e.target.checked; });
+  });
+};
+document.getElementById('job-0').remove();
+addJob();
+document.getElementById('add-job').addEventListener('click', () => setTimeout(addJob, 300));
+</script>
+</body></html>

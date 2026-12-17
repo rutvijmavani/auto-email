@@ -1,0 +1,138 @@
+{
+ "page_errors": [],
+ "reports": [
+  {
+   "fields": [
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "",
+     "label": "Name",
+     "options": [],
+     "required": true,
+     "type": "text",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "",
+     "label": "Email",
+     "options": [],
+     "required": true,
+     "type": "email",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "",
+     "label": "Resume",
+     "options": [],
+     "required": true,
+     "type": "file",
+     "value": ""
+    },
+    {
+     "choices_note": "no list appeared",
+     "filled": false,
+     "group": "",
+     "label": "Start typing...",
+     "options": [],
+     "required": false,
+     "type": "combobox",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "How did you hear about us?",
+     "label": "Friend",
+     "options": [],
+     "required": false,
+     "type": "radio",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "How did you hear about us?",
+     "label": "Job board",
+     "options": [],
+     "required": false,
+     "type": "radio",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "",
+     "label": "Less than 2",
+     "options": [],
+     "required": false,
+     "type": "radio",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "",
+     "label": "2-5",
+     "options": [],
+     "required": false,
+     "type": "radio",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "",
+     "label": "5-8",
+     "options": [],
+     "required": false,
+     "type": "radio",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "",
+     "label": "Asian",
+     "options": [],
+     "required": false,
+     "type": "checkbox",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "",
+     "label": "Black",
+     "options": [],
+     "required": false,
+     "type": "checkbox",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "",
+     "label": "Hispanic",
+     "options": [],
+     "required": false,
+     "type": "checkbox",
+     "value": ""
+    }
+   ],
+   "step": "",
+   "totals": {
+    "changed": 0,
+    "fields": 12,
+    "filled": 0,
+    "required_empty": 3,
+    "skipped_hidden": 0,
+    "unlabelled": 0
+   }
+  }
+ ]
+}

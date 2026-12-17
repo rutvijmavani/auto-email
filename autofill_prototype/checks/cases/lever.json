@@ -1,0 +1,21 @@
+{
+  "url": "https://jobs.lever.co/acme/11111111-2222-3333-4444-555555555555/apply",
+  "answers": {
+    "Full name": "Sam Rivera",
+    "Email": "sam@example.test",
+    "Phone": "5550100200",
+    "Current location": "Boston, Massachusetts",
+    "Current company": "Initech",
+    "LinkedIn URL": "https://linkedin.example.test/sam",
+    "GitHub URL": "https://github.example.test/sam",
+    "How did you find out about us?": "Job board",
+    "Are you willing to relocate?": "Yes",
+    "Gender": "Male",
+    "Veteran status": "I am not a veteran"
+  },
+  "choices": {
+    "Current location": {"option": "Boston, MA, USA", "method": "lookup"}
+  },
+  "after": "#btn-submit",
+  "submits": true
+}
