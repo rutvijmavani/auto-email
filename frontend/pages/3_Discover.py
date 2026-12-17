@@ -22,6 +22,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../.
 from db.connection import get_conn
 from db.prospective import add_prospective_company
 from db import ats_switch, company_health, discover_priority
+from frontend.auth_gate import require_sign_in
 from db.company_ats_admin import (
     editable_platforms,
     insert_company_ats_row,
@@ -172,6 +173,7 @@ def _careers_verify_badge(fein: str, careers: str) -> None:
         st.warning("⚠️ Careers page may have moved — check back soon")
 
 st.set_page_config(page_title="Discover", page_icon="🔎", layout="wide")
+require_sign_in(role="admin")
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Data helpers

@@ -462,12 +462,12 @@ H1B_LLM_GEMINI_MODEL       = os.getenv("H1B_LLM_GEMINI_MODEL", "gemma-4-31b-it")
 # LLM provider for email classification: "gemini" (Google AI API) or "local" (llama-server/Qwen3)
 # RPM / TPM / RPD limits live in db/connection.py (shared with ai_full_personalizer)
 EMAIL_LLM_PROVIDER         = os.getenv("EMAIL_LLM_PROVIDER", "gemini")
-EMAIL_LLM_GEMINI_MODEL     = os.getenv("EMAIL_LLM_GEMINI_MODEL", "gemma-4-26b-it")
+EMAIL_LLM_GEMINI_MODEL     = os.getenv("EMAIL_LLM_GEMINI_MODEL", "gemma-4-26b-a4b-it")
 
 # LLM provider for ATS career-URL disambiguation in discover_h1b_ats.py
 # RPM / TPM / RPD limits live in db/connection.py
 DISCOVER_ATS_LLM_PROVIDER  = os.getenv("DISCOVER_ATS_LLM_PROVIDER", "gemini")
-DISCOVER_ATS_GEMINI_MODEL  = os.getenv("DISCOVER_ATS_GEMINI_MODEL", "gemma-4-26b-it")
+DISCOVER_ATS_GEMINI_MODEL  = os.getenv("DISCOVER_ATS_GEMINI_MODEL", "gemma-4-26b-a4b-it")
 
 # Brave results requested per Phase 4 search (API max 20; one request = one quota call at any count)
 BRAVE_RESULT_COUNT = int(os.getenv("BRAVE_RESULT_COUNT", "20"))
@@ -1028,6 +1028,40 @@ REDIS_WORKER_CUR_PREFIX = "worker:cur"          # key per consumer: current msg 
 REDIS_WORKER_HEALTH_STREAM = "worker:health_history"   # STREAM of periodic pool snapshots
 WORKER_HEALTH_SNAPSHOT_INTERVAL_S = int(os.getenv("WORKER_HEALTH_SNAPSHOT_INTERVAL_S", "3600"))
 WORKER_HEALTH_STREAM_MAXLEN = int(os.getenv("WORKER_HEALTH_STREAM_MAXLEN", "2000"))
+
+# Autofill: length of the question-embedding vectors (the embedding model's output size).
+# 0 = do not add the embedding column yet; it also needs pgvector installed (db/schema_autofill.py).
+AUTOFILL_EMBEDDING_DIM = int(os.getenv("AUTOFILL_EMBEDDING_DIM", "0"))
+
+# Resume upload on the profile page: biggest file (MB) and allowed file endings (comma separated).
+AUTOFILL_RESUME_MAX_MB = int(os.environ.get("AUTOFILL_RESUME_MAX_MB", "5"))
+AUTOFILL_RESUME_TYPES = os.environ.get("AUTOFILL_RESUME_TYPES", "pdf,doc,docx")
+
+# Decision log (autofill_decision/): most candidate names kept per field and longest name kept (characters).
+AUTOFILL_DECISION_MAX_CANDIDATES = int(os.getenv("AUTOFILL_DECISION_MAX_CANDIDATES", "50"))
+AUTOFILL_DECISION_NAME_MAX = int(os.getenv("AUTOFILL_DECISION_NAME_MAX", "300"))
+
+# Check results (autofill_check_result, design 11.6): days the per-pair rows are kept; the run row is kept for good.
+AUTOFILL_CHECK_RESULT_KEEP_DAYS = int(os.getenv("AUTOFILL_CHECK_RESULT_KEEP_DAYS", "90"))
+# Training pairs (autofill_training, design 6): days a pair is kept once a live model has learned it.
+AUTOFILL_TRAINING_KEEP_DAYS = int(os.getenv("AUTOFILL_TRAINING_KEEP_DAYS", "90"))
+
+# Application log (autofill_fill_log/): most fills taken from one message, the largest count or time
+# (ms) taken for one number, how old a fill's click time may be (days) and how far ahead of this
+# server's clock (minutes; the browser's clock may differ a little).
+AUTOFILL_FILL_LOG_MAX_FILLS = int(os.getenv("AUTOFILL_FILL_LOG_MAX_FILLS", "200"))
+AUTOFILL_FILL_LOG_MAX_NUMBER = int(os.getenv("AUTOFILL_FILL_LOG_MAX_NUMBER", "86400000"))
+AUTOFILL_FILL_LOG_MAX_AGE_DAYS = int(os.getenv("AUTOFILL_FILL_LOG_MAX_AGE_DAYS", "30"))
+AUTOFILL_FILL_LOG_CLOCK_SKEW_MINUTES = int(os.getenv("AUTOFILL_FILL_LOG_CLOCK_SKEW_MINUTES", "10"))
+AUTOFILL_FILL_LOG_ID_MAX = int(os.getenv("AUTOFILL_FILL_LOG_ID_MAX", "64"))
+
+# Sign-in (auth/): how long a sign-in lasts, the shortest password, and the password-hash cost.
+AUTH_SESSION_DAYS = int(os.getenv("AUTH_SESSION_DAYS", "30"))
+AUTH_PASSWORD_MIN_LENGTH = int(os.getenv("AUTH_PASSWORD_MIN_LENGTH", "10"))
+AUTH_SCRYPT_N = int(os.getenv("AUTH_SCRYPT_N", str(2 ** 14)))  # memory/CPU cost, a power of two
+# Wrong passwords allowed for one email inside the window before sign-in is refused for the rest of it.
+AUTH_MAX_FAILED_SIGNINS = int(os.getenv("AUTH_MAX_FAILED_SIGNINS", "5"))
+AUTH_FAILED_WINDOW_MINUTES = int(os.getenv("AUTH_FAILED_WINDOW_MINUTES", "15"))
 # A pool worker that is alive but has published no heartbeat within
 # (slowest start-up seen for its type) x PROGRESS_GAP_FACTOR never finished starting
 # and is killed and replaced.  No deadline until one start-up has been observed.

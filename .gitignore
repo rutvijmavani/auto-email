@@ -21,6 +21,12 @@ careershift_session.json
 # ─────────────────────────────────────────
 *.crx
 *.pem
+# Personal autofill answers
+chrome-extension/fill_values.local.js
+
+# Local review notes (not for GitHub)
+docs/autofill-question-matching-audit-2026-12-16.md
+docs/autofill-design.md
 
 # ─────────────────────────────────────────
 # Resume (personal file)

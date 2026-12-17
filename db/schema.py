@@ -20,6 +20,8 @@ import time
 from datetime import datetime, timedelta, timezone
 
 from db.connection import get_conn
+from db.schema_autofill import create_autofill_tables
+from db.schema_auth import create_auth_tables
 from config import (
     RETENTION_OUTREACH_SENT,
     RETENTION_OUTREACH_PENDING,
@@ -2307,6 +2309,10 @@ def init_db():
         ("wage_to_count",   "INTEGER"),
     ]:
         c.execute(f"ALTER TABLE dol_h1b_employers ADD COLUMN IF NOT EXISTS {col} {typ}")
+
+    # ── Autofill question matching tables (design doc section 11 and 14.4) ────
+    create_auth_tables(c)
+    create_autofill_tables(c)
 
     # ── Cleanup pass ─────────────────────────────────────────────────────────
     _cleanup_auto_close_applications(c)
