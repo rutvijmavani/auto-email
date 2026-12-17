@@ -14,14 +14,9 @@ def create_user(email, name, password_hash):
     """The new row is always a normal user. Returns the row, or None if the email is taken."""
     with get_conn() as conn:
         return conn.execute(
-            "INSERT INTO users (email, name, password_hash) VALUES (%s, %s, %s) "
-            "ON CONFLICT (email) DO NOTHING RETURNING " + USER_COLUMNS, (email, name, password_hash)).fetchone()
-
-
-def set_password_hash(email, password_hash):
-    with get_conn() as conn:
-        return conn.execute("UPDATE users SET password_hash = %s WHERE lower(email) = lower(%s)",
-                            (password_hash, email)).rowcount
+            "INSERT INTO users (email, name, password_hash) SELECT %s, %s, %s "
+            "WHERE NOT EXISTS (SELECT 1 FROM users WHERE lower(email) = lower(%s)) "
+            "ON CONFLICT DO NOTHING RETURNING " + USER_COLUMNS, (email, name, password_hash, email)).fetchone()
 
 
 def set_role(email, role):
@@ -30,10 +25,21 @@ def set_role(email, role):
                             (role, email)).rowcount
 
 
-def insert_session(token_hash, user_id, days):
+def insert_session(token_hash, user_id, days, password_hash):
+    """Starts a sign-in only while the user still has the password it was checked against.
+    Returns False when the password changed meanwhile (a reset), so no session outlives a reset."""
     with get_conn() as conn:
-        conn.execute("INSERT INTO auth_session (token_hash, user_id, expires_at) "
-                     "VALUES (%s, %s, NOW() + make_interval(days => %s))", (token_hash, user_id, days))
+        return conn.execute(
+            "INSERT INTO auth_session (token_hash, user_id, expires_at) "
+            "SELECT %s, id, NOW() + make_interval(days => %s) FROM users "
+            "WHERE id = %s AND password_hash = %s FOR SHARE", (token_hash, days, user_id, password_hash)).rowcount == 1
+
+
+def replace_password(user_id, password_hash):
+    """Sets the new password and ends every sign-in of the user in ONE transaction."""
+    with get_conn() as conn:
+        conn.execute("UPDATE users SET password_hash = %s WHERE id = %s", (password_hash, user_id))
+        conn.execute("DELETE FROM auth_session WHERE user_id = %s", (user_id,))
 
 
 def find_user_by_token_hash(token_hash):
@@ -48,11 +54,6 @@ def find_user_by_token_hash(token_hash):
 def delete_session(token_hash):
     with get_conn() as conn:
         conn.execute("DELETE FROM auth_session WHERE token_hash = %s", (token_hash,))
-
-
-def delete_sessions_of_user(user_id):
-    with get_conn() as conn:
-        conn.execute("DELETE FROM auth_session WHERE user_id = %s", (user_id,))
 
 
 def delete_expired_sessions():

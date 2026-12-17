@@ -158,6 +158,12 @@ def can_call(model, user_id: int = 1, use_case: str = "email_content"):
     limit = DAILY_LIMITS.get(model, 0)
     conn.close()
 
+    if model not in DAILY_LIMITS:
+        # An env override (e.g. EMAIL_LLM_GEMINI_MODEL) can name a model with no quota entry:
+        # it is treated as exhausted, so say why instead of failing silently.
+        logger.error("can_call: model %r has no entry in DAILY_LIMITS (db/connection.py) — treated as "
+                     "exhausted; check the *_GEMINI_MODEL env overrides", model)
+
     if current >= limit:
         return False
 

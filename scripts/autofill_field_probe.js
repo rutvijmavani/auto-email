@@ -16,7 +16,9 @@
   const textOf = (el) => {
     if (!el) return '';
     const copy = el.cloneNode(true);
-    copy.querySelectorAll('input,select,textarea,button,[contenteditable],[role="listbox"],[role="combobox"]')
+    // Also custom dropdowns: their selected answer is shown in a button/textbox/popup trigger.
+    copy.querySelectorAll('input,select,textarea,button,[contenteditable],[role="listbox"],[role="combobox"],'
+      + '[role="button"],[role="textbox"],[aria-haspopup]')
       .forEach((n) => n.remove());
     return clean(copy.textContent);
   };

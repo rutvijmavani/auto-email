@@ -6,7 +6,8 @@ keys (user_profile/fields.py). A wording already in the table keeps the root it 
 """
 
 SEED_WORDINGS = {
-    "first_name": ["First name", "Given name", "Legal first name as on passport"],
+    "first_name": ["First name", "Given name"],
+    "legal_first_name": ["Legal first name as on passport"],
     "last_name": ["Last name", "Family name", "Surname"],
     "email": ["Email", "Email address", "E-mail address"],
     "phone": ["Phone", "Phone number", "Mobile phone number"],

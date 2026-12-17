@@ -53,6 +53,7 @@ _TRUNCATE_TABLES = [
     "company_health",
     "discover_priority",
     # Autofill question matching (db/schema_autofill.py)
+    "autofill_fill_log",
     "autofill_decision_candidate",
     "autofill_decision",
     "autofill_wording_monitor",

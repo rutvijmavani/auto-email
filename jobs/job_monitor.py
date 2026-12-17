@@ -55,7 +55,7 @@ from jobs.ats.fetch_report import STOP_NO_CONFIG, STOP_REQUEST_FAILED, failed, r
 from db.scan_health import SOURCE_MONITOR, record_scan
 from jobs.job_filter import (
     filter_jobs, filter_jobs_title_only, is_us_location,
-    is_fresh, make_legacy_content_hash,
+    is_fresh, make_legacy_content_hash, score_job,
 )
 from db.job_monitor import count_failed_check, parse_company_ats_key
 from config import (
@@ -1293,7 +1293,11 @@ def _process_company(company_row, position, total, _r=None):
         elif platform != "workday" and should_fetch_detail(job, platform, config):
             with sem:
                 try:
+                    described = job.get("description")
                     job = ats_module.fetch_job_detail(job)
+                    if job.get("description") != described:
+                        # skills named only in the full description count too
+                        job["skill_score"] = score_job(job)
                 except Exception as e:
                     logger.error(
                         "%s fetch_job_detail failed %s/%s: %s",

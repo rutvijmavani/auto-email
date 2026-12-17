@@ -69,6 +69,7 @@ def main() -> int:
     parser.add_argument("--resume-path", default="Resume.pdf",
                         help="Resume filename at repo root (default: Resume.pdf)")
     args = parser.parse_args()
+    args.email = args.email.strip().lower()   # the one form sign-in also uses, so one email is one account
 
     init_db()
     conn = get_conn()
@@ -77,7 +78,7 @@ def main() -> int:
         c = conn.cursor()
 
         existing = c.execute(
-            "SELECT id, name FROM users WHERE email = %s", (args.email,)
+            "SELECT id, name FROM users WHERE lower(email) = %s", (args.email,)
         ).fetchone()
         if existing:
             print(f"\n[ERROR] Email {args.email!r} already belongs to "

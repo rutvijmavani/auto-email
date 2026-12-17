@@ -11,6 +11,15 @@ def create_auth_tables(c):
     c.execute("ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check")
     c.execute("ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN (%s))" % roles)
 
+    # One email is one account whatever its case. If old rows already collide, the index is skipped
+    # (with a notice) until someone merges them; sign-up and add_user.py still refuse a second one.
+    c.execute("""
+        DO $$ BEGIN
+            CREATE UNIQUE INDEX IF NOT EXISTS users_email_lower_key ON users (lower(email));
+        EXCEPTION WHEN unique_violation THEN
+            RAISE NOTICE 'users_email_lower_key not created: two users share an email apart from case';
+        END $$""")
+
     # Only a hash of the token is stored, so a leaked table cannot be used to sign in.
     c.execute("""
         CREATE TABLE IF NOT EXISTS auth_session (

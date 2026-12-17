@@ -21,6 +21,7 @@ from urllib.parse import urlparse , urlunparse
 import requests
 from bs4 import BeautifulSoup
 
+from jobs.http_safe import is_public_http_url, make_safe_session
 from logger import get_logger
 
 logger = get_logger(__name__)
@@ -465,7 +466,7 @@ class JobScraper:
     def __init__(self, delay: float = 1.5, timeout: int = 15):
         self.delay = delay
         self.timeout = timeout
-        self.session = requests.Session()
+        self.session = make_safe_session()  # URLs come from users: never reach private addresses
         self.session.headers.update(DEFAULT_HEADERS)
 
     def scrape(self, url: str, use_playwright: bool = False) -> Optional[JobPosting]:
@@ -477,6 +478,10 @@ class JobScraper:
             use_playwright:  Set True for JS-heavy pages (Workday, some LinkedIn, etc.)
         """
         logger.info("Scraping: %s", url)
+
+        if not is_public_http_url(url):
+            logger.warning("Refusing to scrape a non-public or non-http URL: %s", url)
+            return None
 
         try:
             if use_playwright:

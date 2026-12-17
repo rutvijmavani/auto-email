@@ -19,8 +19,16 @@ def _text(value, limit=AUTOFILL_DECISION_NAME_MAX):
     return value.strip()[:limit] if isinstance(value, str) else ""
 
 
+INTEGER_MAX = 2_147_483_647   # the largest value the database's integer column holds
+
+
 def _count(value):
-    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
+    return value if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= INTEGER_MAX else None
+
+
+def _differs(guess, final):
+    """True when the user changed the guess. Compared whole: only the stored copy is cut to size."""
+    return (guess.strip() if isinstance(guess, str) else "") != final
 
 
 def _candidates(raw, field, guess):
@@ -46,11 +54,11 @@ def build_rows(application_id, raw, company_final, title_final):
         "application_id": application_id,
         "company_guess": company_guess,
         "company_final": company_final,
-        "company_changed": company_guess != company_final,
+        "company_changed": _differs(company.get("guess"), company_final),
         "company_decided_by": decided_by if decided_by in COMPANY_DECIDED_BY else NOTHING_GUESSED,
         "title_guess": title_guess,
         "title_final": title_final,
-        "title_changed": title_guess != title_final,
+        "title_changed": _differs(title.get("guess"), title_final),
         "title_source": _text(title.get("source")) or NOTHING_GUESSED,
         "model_version": _text(company.get("model_version")) or None,
     }

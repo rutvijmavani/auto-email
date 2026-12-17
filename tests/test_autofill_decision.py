@@ -72,6 +72,19 @@ class TestBuildRows(unittest.TestCase):
         self.assertEqual((candidates[0]["rule_count"], candidates[0]["model_count"]), (None, None))
         self.assertEqual(decision["title_guess"], "")
 
+    def test_a_long_name_is_compared_whole_not_after_it_is_cut(self):
+        limit = service.AUTOFILL_DECISION_NAME_MAX
+        guess = "x" * (limit + 50)
+        same = self.build({"company": {"guess": guess}}, company=guess, title="")[0]
+        other = self.build({"company": {"guess": guess}}, company="x" * limit, title="")[0]
+        self.assertEqual((same["company_changed"], other["company_changed"]), (False, True))
+        self.assertEqual(len(same["company_guess"]), limit)
+
+    def test_a_count_too_big_for_the_database_is_dropped(self):
+        self.assertEqual(service._count(service.INTEGER_MAX), service.INTEGER_MAX)
+        for bad in (service.INTEGER_MAX + 1, -1, True, 1.5, "3"):
+            self.assertIsNone(service._count(bad), bad)
+
     def test_not_a_decision_gives_nothing(self):
         self.assertIsNone(self.build("text"))
         self.assertIsNone(self.build(None))

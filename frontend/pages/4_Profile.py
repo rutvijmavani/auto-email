@@ -35,7 +35,8 @@ def _list_editor(key, title, columns):
     rows = profile.get(key) or []
     frame = pd.DataFrame(rows, columns=columns).fillna("").astype(str)
     edited = st.data_editor(frame, num_rows="dynamic", use_container_width=True, key="l_" + key)
-    return [{c: str(r[c]) for c in columns} for r in edited.to_dict("records") if any(str(v).strip() for v in r.values())]
+    rows = edited.fillna("").to_dict("records")   # a cell never filled in is blank, not "None"
+    return [{c: str(r[c]) for c in columns} for r in rows if any(str(v).strip() for v in r.values())]
 
 
 st.title("Your profile")

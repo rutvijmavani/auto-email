@@ -733,6 +733,19 @@ class TestGenericScraper(unittest.TestCase):
 
 class TestJobScraperOrchestrator(unittest.TestCase):
 
+    def setUp(self):
+        # The address check does a real DNS lookup; these tests are about routing, so say "public".
+        patcher = patch("jobs.job_scraper.is_public_http_url", return_value=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_refuses_a_url_that_is_not_public(self):
+        from jobs.job_scraper import JobScraper
+        with patch("jobs.job_scraper.is_public_http_url", return_value=False), \
+             patch("requests.Session.get") as mock_get:
+            self.assertIsNone(JobScraper(delay=0).scrape("http://169.254.169.254/latest/meta-data"))
+            mock_get.assert_not_called()
+
     @patch("requests.Session.get")
     def test_routes_to_correct_scraper(self, mock_get):
         from jobs.job_scraper import JobScraper

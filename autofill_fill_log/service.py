@@ -40,8 +40,8 @@ def build_row(raw, now_ms):
     if not isinstance(raw, dict):
         return None
     fill_id = raw.get("fill_id")
-    if not isinstance(fill_id, str) or not 0 < len(fill_id) <= AUTOFILL_FILL_LOG_ID_MAX:
-        return None
+    if not isinstance(fill_id, str) or not 0 < len(fill_id) <= AUTOFILL_FILL_LOG_ID_MAX or "\x00" in fill_id:
+        return None   # (Postgres text cannot hold a NUL)
     created_ms = _whole(raw.get("created_ms"))   # a clock time, not a span: checked by _click_time_ok
     row = {name: _number(raw.get(name)) for name in ("fill_ms", "server_ms") + COUNTS}
     if created_ms is None or None in row.values() or not _click_time_ok(created_ms, now_ms):
@@ -49,6 +49,8 @@ def build_row(raw, now_ms):
     # the parts cannot be more than the whole
     if (row["filled"] + row["left_blank"] != row["total_questions"]
             or row["filled_required"] > min(row["filled"], row["required_questions"])
+            # the required ones not filled must be among the blank ones
+            or row["filled_required"] < row["required_questions"] - row["left_blank"]
             or row["required_questions"] > row["total_questions"] or row["changed"] > row["filled"]):
         return None
     row["server_ms"] = min(row["server_ms"], row["fill_ms"])   # the wait is part of the time
@@ -56,16 +58,22 @@ def build_row(raw, now_ms):
 
 
 def record(user_id, raw_fills):
-    """Write the fills of a submitted application. Returns (new rows, skipped rows); rows already stored
-    count as neither. A database error is raised: the extension then keeps the fills and sends them again."""
+    """Write the fills of a submitted application. Returns (new rows, skipped rows, taken): rows already
+    stored count as neither new nor skipped. `taken` is how many fills from the START of the list were dealt
+    with (stored, already stored, or skipped as not valid); fills past the limit are not taken, and the
+    sender must keep them. A database error is raised: the extension then keeps the fills and sends again."""
     fills = raw_fills if isinstance(raw_fills, list) else []
+    taken_fills = fills[:AUTOFILL_FILL_LOG_MAX_FILLS]
     now_ms = int(time.time() * 1000)
-    rows = [row for row in (build_row(raw, now_ms) for raw in fills[:AUTOFILL_FILL_LOG_MAX_FILLS]) if row]
-    skipped = min(len(fills), AUTOFILL_FILL_LOG_MAX_FILLS) - len(rows)
+    rows = [row for row in (build_row(raw, now_ms) for raw in taken_fills) if row]
+    skipped = len(taken_fills) - len(rows)
     if skipped:
         logger.warning("fill log: %d of %d fills skipped as not valid (user_id=%s)",
-                       skipped, min(len(fills), AUTOFILL_FILL_LOG_MAX_FILLS), user_id)
+                       skipped, len(taken_fills), user_id)
+    if len(fills) > len(taken_fills):
+        logger.warning("fill log: %d fills past the limit of %d were not taken (user_id=%s)",
+                       len(fills) - len(taken_fills), AUTOFILL_FILL_LOG_MAX_FILLS, user_id)
     new = autofill_fill_log.save_many(user_id, rows) if rows else 0
     if new:
         logger.info("fill log: %d fills written (user_id=%s)", new, user_id)
-    return new, skipped
+    return new, skipped, len(taken_fills)

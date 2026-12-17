@@ -111,6 +111,12 @@ def auth_options(action):
     return _cors_preflight()
 
 
+def _json_object():
+    """The request's JSON when it is an object; anything else (a list, a number, no JSON) counts as empty."""
+    data = request.get_json(silent=True)
+    return data if isinstance(data, dict) else {}
+
+
 def _auth_reply(work):
     """Runs `work` and answers with its result, or with the AuthError's message and status."""
     try:
@@ -121,13 +127,13 @@ def _auth_reply(work):
 
 @app.route('/auth/sign-up', methods=['POST'])
 def auth_sign_up():
-    data = request.get_json(silent=True) or {}
+    data = _json_object()
     return _auth_reply(lambda: sign_up(data.get('email'), data.get('name'), data.get('password')))
 
 
 @app.route('/auth/sign-in', methods=['POST'])
 def auth_sign_in():
-    data = request.get_json(silent=True) or {}
+    data = _json_object()
     return _auth_reply(lambda: sign_in(data.get('email'), data.get('password')))
 
 
@@ -206,11 +212,11 @@ def autofill_fills_endpoint():
         return jsonify({'error': 'fills must be a list'}), 400
     user_id = g.user['id']  # who is signed in, never what the request claims
     try:
-        new, skipped = fill_log.record(user_id, data['fills'])
+        new, skipped, taken = fill_log.record(user_id, data['fills'])
     except Exception:
         logger.error("fill log not written (user_id=%s)", user_id, exc_info=True)
         return jsonify({'error': 'failed to save'}), 500
-    return jsonify({'new': new, 'skipped': skipped})
+    return jsonify({'new': new, 'skipped': skipped, 'taken': taken})   # the sender keeps whatever is not taken
 
 
 # ── Gmail Push Notifications ──────────────────────────────────────────────────

@@ -75,6 +75,30 @@ class TestSignUpIn(AuthCase):
             with self.assertRaises(service.AuthError):
                 service.sign_up(email, name, password)
 
+    def test_fields_that_are_not_text_are_a_400_not_a_crash(self):
+        self.new_user()
+        for call in (lambda: service.sign_in(["ada@auth-test.example"], PASSWORD),
+                     lambda: service.sign_in("ada@auth-test.example", 12345678901234),
+                     lambda: service.sign_up("c@auth-test.example", {"a": 1}, PASSWORD),
+                     lambda: service.sign_up("c@auth-test.example", "C", ["x"] * 20)):
+            with self.assertRaises(service.AuthError) as ctx:
+                call()
+            self.assertEqual(ctx.exception.status, 400)
+
+    def test_a_sign_in_checked_before_a_reset_cannot_start_a_session_after_it(self):
+        self.new_user()
+        user = service.store.find_user_by_email("ada@auth-test.example")   # what sign-in read, then...
+        service.set_password("ada@auth-test.example", "a different password")   # ...the reset happens
+        with self.assertRaises(service.AuthError) as ctx:
+            service._start_session(user, user["password_hash"])
+        self.assertEqual(ctx.exception.status, 401)
+        with get_conn() as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) AS n FROM auth_session").fetchone()["n"], 0)
+
+    def test_the_email_case_cannot_make_a_second_account(self):
+        self.new_user()
+        self.assertIsNone(service.store.create_user("ADA@auth-test.example", "Other", "hash"))
+
     def test_wrong_password_and_unknown_email_get_the_same_answer(self):
         self.new_user()
         answers = []

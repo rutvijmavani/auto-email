@@ -45,7 +45,7 @@ class TestBuildRow(unittest.TestCase):
             self.assertIsNone(self.build(raw))
 
     def test_a_bad_id_is_refused(self):
-        for bad in ("", 5, None, "x" * (service.AUTOFILL_FILL_LOG_ID_MAX + 1)):
+        for bad in ("", 5, None, "x" * (service.AUTOFILL_FILL_LOG_ID_MAX + 1), "a\x00b"):
             self.assertIsNone(self.build(fill(fill_id=bad)))
 
     def test_a_missing_or_wrong_number_is_refused(self):
@@ -60,7 +60,10 @@ class TestBuildRow(unittest.TestCase):
 
     def test_the_parts_cannot_be_more_than_the_whole(self):
         for change in ({"left_blank": 3}, {"filled_required": 5}, {"required_questions": 11, "filled_required": 3},
-                       {"changed": 9}, {"filled": 7, "left_blank": 2, "filled_required": 3, "changed": 2}):
+                       {"changed": 9, "filled_required": 3},
+                       # 4 required, only 1 filled and 2 left blank: 1 required one is unaccounted for
+                       {"filled_required": 1},
+                       {"filled": 7, "left_blank": 2, "filled_required": 3, "changed": 2}):
             self.assertIsNone(self.build(fill(**change)), change)
 
     def test_the_wait_cannot_be_longer_than_the_fill(self):
@@ -103,7 +106,7 @@ class TestFillsEndpoint(unittest.TestCase):
 
     def test_the_fills_are_stored_for_the_signed_in_user_only(self):
         reply = self.send(self.ada, [fill("a1"), fill("a2")])
-        self.assertEqual((reply.status_code, reply.get_json()), (200, {"new": 2, "skipped": 0}))
+        self.assertEqual((reply.status_code, reply.get_json()), (200, {"new": 2, "skipped": 0, "taken": 2}))
         self.assertEqual([r["fill_id"] for r in self.stored(self.ada)], ["a1", "a2"])
         self.assertEqual(self.stored(self.bob), [])
 
@@ -117,7 +120,7 @@ class TestFillsEndpoint(unittest.TestCase):
     def test_sending_again_stores_nothing_new(self):
         self.send(self.ada, [fill("a1")])
         again = self.send(self.ada, [fill("a1"), fill("a2")])
-        self.assertEqual(again.get_json(), {"new": 1, "skipped": 0})
+        self.assertEqual(again.get_json(), {"new": 1, "skipped": 0, "taken": 2})
         self.assertEqual(len(self.stored(self.ada)), 2)
 
     def test_two_users_may_use_the_same_fill_id(self):
@@ -127,8 +130,14 @@ class TestFillsEndpoint(unittest.TestCase):
 
     def test_a_bad_fill_is_skipped_and_the_others_are_kept(self):
         reply = self.send(self.ada, [fill("a1"), fill("bad", left_blank=99), "text"])
-        self.assertEqual(reply.get_json(), {"new": 1, "skipped": 2})
+        self.assertEqual(reply.get_json(), {"new": 1, "skipped": 2, "taken": 3})
         self.assertEqual([r["fill_id"] for r in self.stored(self.ada)], ["a1"])
+
+    def test_fills_past_the_limit_are_not_taken_so_the_sender_keeps_them(self):
+        limit = service.AUTOFILL_FILL_LOG_MAX_FILLS
+        reply = self.send(self.ada, [fill("f%d" % n) for n in range(limit + 3)])
+        self.assertEqual(reply.get_json()["taken"], limit)
+        self.assertEqual(len(self.stored(self.ada)), limit)
 
     def test_a_message_that_is_not_a_list_of_fills_is_refused(self):
         for body in ({"fills": "x"}, {"fills": {}}, {}, [1]):

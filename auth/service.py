@@ -25,15 +25,24 @@ def _token_hash(token):
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
+def _text(value, what):
+    """A field the person typed must be text (or missing); anything else is a bad request, not a crash."""
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        raise AuthError("The %s must be text." % what)
+    return value
+
+
 def _clean_email(email):
-    email = (email or "").strip().lower()
+    email = _text(email, "email").strip().lower()
     if not _EMAIL.match(email):
         raise AuthError("Enter a valid email address.")
     return email
 
 
 def _check_password(password):
-    if len(password or "") < AUTH_PASSWORD_MIN_LENGTH:
+    if len(_text(password, "password")) < AUTH_PASSWORD_MIN_LENGTH:
         raise AuthError("The password needs at least %d characters." % AUTH_PASSWORD_MIN_LENGTH)
 
 
@@ -41,26 +50,30 @@ def _public(user):
     return {"id": user["id"], "email": user["email"], "name": user["name"], "role": user["role"]}
 
 
-def _start_session(user):
+def _start_session(user, password_hash):
+    """`password_hash` is the one the password was checked against: if a reset changed it since, no session starts."""
     token = secrets.token_urlsafe(32)
-    store.insert_session(_token_hash(token), user["id"], AUTH_SESSION_DAYS)
+    if not store.insert_session(_token_hash(token), user["id"], AUTH_SESSION_DAYS, password_hash):
+        raise AuthError("Wrong email or password.", 401)
     return {"token": token, "user": _public(user)}
 
 
 def sign_up(email, name, password):
     """Makes a normal user (never an admin) and signs them in."""
-    email, name = _clean_email(email), (name or "").strip()
+    email, name = _clean_email(email), _text(name, "name").strip()
     if not name:
         raise AuthError("Enter your name.")
     _check_password(password)
-    user = store.create_user(email, name, hash_password(password))
+    password_hash = hash_password(password)
+    user = store.create_user(email, name, password_hash)
     if user is None:
         raise AuthError("That email already has an account. Sign in instead.", 409)
-    return _start_session(user)
+    return _start_session(user, password_hash)
 
 
 def sign_in(email, password):
     email = _clean_email(email)
+    password = _text(password, "password")
     if store.count_recent_failed_signins(email, AUTH_FAILED_WINDOW_MINUTES) >= AUTH_MAX_FAILED_SIGNINS:
         raise AuthError("Too many wrong passwords. Try again in %d minutes." % AUTH_FAILED_WINDOW_MINUTES, 429)
     user = store.find_user_by_email(email)
@@ -70,7 +83,7 @@ def sign_in(email, password):
         store.record_failed_signin(email)
         raise AuthError("Wrong email or password.", 401)
     store.clear_failed_signins(email)
-    return _start_session(user)
+    return _start_session(user, user["password_hash"])
 
 
 def user_for_token(token):
@@ -101,6 +114,5 @@ def set_password(email, password):
     user = store.find_user_by_email(email)
     if user is None:
         raise AuthError("No user with that email.", 404)
-    store.set_password_hash(email, hash_password(password))
-    store.delete_sessions_of_user(user["id"])
+    store.replace_password(user["id"], hash_password(password))   # new password + all sign-ins ended, together
     store.clear_failed_signins(email)
