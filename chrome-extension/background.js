@@ -1,6 +1,8 @@
 // chrome-extension/background.js
 
-importScripts('config.js');
+// Job capture lives here; autofill has its own files in autofill/.
+importScripts('config.js', 'account_cookie.js', 'account.js', 'autofill/settings.js', 'autofill/fill-count.js',
+  'autofill/background.js', 'autofill/fill-store.js', 'autofill/fill-send.js');
 
 // ── Gist-based API URL discovery ───────────────────────────────────────────
 
@@ -51,13 +53,25 @@ chrome.action.onClicked.addListener(async (tab) => {
         target: { tabId: tab.id },
         func: () => { window.__jobCaptureImmediate = true; },
       });
-      await chrome.scripting.insertCSS({ target: { tabId: tab.id }, files: ['overlay.css'] });
-      await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['config.js', 'content.js'] });
+      await _injectContent(tab.id);
     } catch (err) {
       console.error('[Job Capture] Failed to inject:', err.message);
     }
   }
 });
+
+// config.js is already there on job-board pages; loading it twice is an error.
+async function _injectContent(tabId) {
+  await chrome.scripting.insertCSS({ target: { tabId }, files: ['overlay.css'] });
+  const [{ result: loaded }] = await chrome.scripting.executeScript({
+    target: { tabId },
+    func: () => typeof API_BASE !== 'undefined',
+  });
+  await chrome.scripting.executeScript({
+    target: { tabId },
+    files: loaded ? ['content.js'] : ['config.js', 'content.js'],
+  });
+}
 
 // ── Apply URL capture — persistent tab tracking ────────────────────────────
 //
@@ -155,9 +169,27 @@ async function _injectIntoTab(tabId) {
       target: { tabId },
       func: () => { window.__jobCaptureImmediate = true; },
     });
-    await chrome.scripting.insertCSS({ target: { tabId }, files: ['overlay.css'] });
-    await chrome.scripting.executeScript({ target: { tabId }, files: ['config.js', 'content.js'] });
+    await _injectContent(tabId);
   } catch (_) {}
+}
+
+// A detected Submit (from autofill): open the "Save Job" popup in the page's top frame with the job
+// autofill remembered. A page without the popup's script gets it first.
+async function _showSubmittedJob(tabId, job) {
+  try {
+    await chrome.tabs.sendMessage(tabId, { type: 'SHOW_SUBMITTED_JOB', job }, { frameId: 0 });
+  } catch (_) {
+    try {
+      await chrome.scripting.executeScript({
+        target: { tabId },
+        func: (j) => { window.__jobCaptureJob = j; window.__jobCaptureImmediate = true; },
+        args: [job || {}],
+      });
+      await _injectContent(tabId);
+    } catch (err) {
+      console.error('[Job Capture] Failed to open the popup:', err.message);
+    }
+  }
 }
 
 async function _injectWatchlistForm(tabId, sampleUrl, careerPageUrl, draft) {
@@ -171,8 +203,7 @@ async function _injectWatchlistForm(tabId, sampleUrl, careerPageUrl, draft) {
       },
       args: [sampleUrl, careerPageUrl, draft],
     });
-    await chrome.scripting.insertCSS({ target: { tabId }, files: ['overlay.css'] });
-    await chrome.scripting.executeScript({ target: { tabId }, files: ['config.js', 'content.js'] });
+    await _injectContent(tabId);
   } catch (_) {}
 }
 
@@ -189,6 +220,7 @@ chrome.runtime.onMessage.addListener((msg, sender) => {
       careerPageUrl: msg.careerPageUrl || '',
     });
   }
+  if (msg.type === 'JOB_SUBMITTED') _showSubmittedJob(tabId, msg.job);
   if (msg.type === 'SAVE_WATCHLIST_DRAFT')  _ssSet(_K.draft(tabId), msg.draft);
   if (msg.type === 'CLEAR_WATCHLIST_DRAFT') _ssDel(_K.draft(tabId));
 });

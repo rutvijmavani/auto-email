@@ -183,3 +183,55 @@
   text-transform: none;
   letter-spacing: 0;
 }
+
+/* Autofill field scan panel (field_scan.js). Sites style bare div / button / span tags (Ashby stacked
+   the lines on top of each other), so every part is reset first and then set in full. */
+#jco-scan-panel, #jco-scan-panel * {
+  all: unset; box-sizing: border-box; display: block;
+  font: 12px/1.4 -apple-system, 'Segoe UI', Roboto, sans-serif; color: #1a1a1a; text-align: left;
+}
+#jco-scan-panel {
+  position: fixed; bottom: 24px; left: 24px; width: 320px; max-width: calc(100vw - 48px); z-index: 2147483646;
+  background: #fff; border-radius: 12px; padding: 12px; box-shadow: 0 8px 32px rgba(0, 0, 0, 0.18);
+}
+#jco-scan-panel .jco-scan-title { font-weight: 600; font-size: 13px; margin-bottom: 2px; }
+#jco-scan-panel .jco-scan-list { max-height: 180px; overflow: auto; margin: 8px 0; }
+#jco-scan-panel .jco-scan-list > div { margin-bottom: 3px; overflow-wrap: anywhere; }
+#jco-scan-panel .jco-scan-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+#jco-scan-panel button {
+  display: inline-block; border: 1px solid #ccc; border-radius: 6px; background: #f6f6f6; color: #111;
+  padding: 4px 8px; cursor: pointer; font-size: 12px; line-height: 1.4;
+}
+#jco-scan-panel .jco-scan-status { margin-top: 6px; color: #555; overflow-wrap: anywhere; }
+#jco-scan-panel .jco-scan-missing { color: #b3261e; }
+/* a field's state while its answer is worked out (autofill/field-marker.js) */
+[data-jco-mark="checking"] { outline: 2px dashed #b7791f !important; outline-offset: 1px; }
+[data-jco-mark="filled"] { outline: 2px solid #1e8e3e !important; outline-offset: 1px; background-color: #e6f4ea !important; }
+[data-jco-mark="not-filled"] { outline: 2px dotted #6b7280 !important; outline-offset: 1px; }
+#jco-fill-panel {
+  position: fixed; top: 16px; right: 16px; width: 300px; z-index: 2147483646;
+  background: #fff; color: #1a1a1a; border-radius: 12px; padding: 12px;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.18);
+  font: 12px/1.4 -apple-system, 'Segoe UI', Roboto, sans-serif; text-align: left;
+}
+#jco-fill-panel.jco-inline { position: static; margin: 16px auto; border: 2px solid #1a56db; }
+#jco-fill-panel input { display: block; margin: 6px 0; max-width: 100%; }
+/* Greenhouse strips every button to plain text, so the look is set in full here. */
+#jco-fill-panel button {
+  display: block; width: 100%; margin-top: 8px; padding: 10px; border: 0; border-radius: 8px;
+  background: #1a56db; color: #fff; font: 600 14px/1.2 'Segoe UI', Roboto, sans-serif;
+  text-align: center; cursor: pointer;
+}
+#jco-fill-panel.jco-ok { background: #e6f4ea; border: 2px solid #1e8e3e; }
+#jco-fill-panel.jco-bad { background: #fdecea; border: 2px solid #b3261e; }
+#jco-fill-panel button:disabled { background: #9aa4b2; cursor: default; }
+#jco-fill-panel .jco-job-line { font-weight: bold; margin-bottom: 6px; }
+#jco-fill-panel .jco-fill-report { margin-top: 8px; white-space: pre-line; max-height: 240px; overflow: auto; }
+
+/* Signed-in row in the Save Job form */
+.jco-account { display: flex; align-items: center; justify-content: space-between; font-size: 13px; }
+.jco-signout {
+  background: none; border: none; padding: 0; cursor: pointer;
+  font-size: 12px; color: #6b7280; text-decoration: underline;
+}
+.jco-signout:hover { color: #4f46e5; }

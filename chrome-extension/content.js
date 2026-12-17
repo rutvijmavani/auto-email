@@ -1,7 +1,7 @@
 // chrome-extension/content.js
 
 (function () {
-  if (window.__jobCaptureLoaded) return;
+  if (window.__jobCaptureLoaded || window.name === AUTOFILL_CLUE_FRAME_NAME) return;   // the frame that only reads the job page
   window.__jobCaptureLoaded = true;
 
   const OVERLAY_ID  = 'job-capture-overlay';
@@ -9,6 +9,9 @@
   let _autoTimer = null;
   let _lastUrl = location.href;
   let _draftSyncTimer = null;
+  // The job autofill remembered when the application was sent (company, title, address). Used once,
+  // by the next "Save Job" form: the page after a Submit names no job.
+  let _submittedJob = window.__jobCaptureJob || null;
 
   // ── Utilities ──────────────────────────────────────────────────────────────
 
@@ -268,46 +271,18 @@
     return titleCase(parts[parts.length >= 2 ? parts.length - 2 : 0]);
   }
 
-  // ── Identity detection ─────────────────────────────────────────────────────
-
-  function detectUser(callback) {
-    try {
-      chrome.identity.getAuthToken({ interactive: false }, (token) => {
-        if (chrome.runtime.lastError || !token) { callback(null); return; }
-        fetch('https://www.googleapis.com/oauth2/v1/userinfo', {
-          headers: { Authorization: `Bearer ${token}` },
-        })
-          .then(r => r.json())
-          .then(info => {
-            const name = (info.name || '').toLowerCase();
-            const match = USERS.find(u => u.nameMatch && name.includes(u.nameMatch));
-            callback(match || null);
-          })
-          .catch(() => callback(null));
-      });
-    } catch (_) {
-      callback(null);
-    }
-  }
-
   // ── Overlay HTML ───────────────────────────────────────────────────────────
 
-  function buildOverlayHTML(title, company, url, detectedUser) {
-    const userOptions = USERS.map(u => {
-      const label = u.nameMatch ? titleCase(u.nameMatch) : `User ${u.id}`;
-      const sel = detectedUser?.id === u.id ? ' selected' : '';
-      return `<option value="${u.id}"${sel}>${escHtml(label)}</option>`;
-    }).join('');
-
+  function buildOverlayHTML(title, company, url, user) {
     return `
       <div class="jco-header">
         <span class="jco-title">Save Job</span>
         <button class="jco-close" title="Close (Esc)">&#x2715;</button>
       </div>
       <div class="jco-body">
-        <div class="jco-field">
-          <label>Applying as</label>
-          <select name="user_id">${userOptions}</select>
+        <div class="jco-field jco-account">
+          <span>Signed in as ${escHtml(user.name)}</span>
+          <button class="jco-signout" type="button">Sign out</button>
         </div>
         <div class="jco-field">
           <label>Job Title</label>
@@ -331,6 +306,30 @@
         <div class="jco-banner" style="display:none"></div>
         <button class="jco-submit">Add to Pipeline</button>
         <button class="jco-switch" type="button">Add company to watchlist instead</button>
+      </div>
+    `;
+  }
+
+  function buildSignInHTML(mode) {
+    const up = mode === 'sign-up';
+    return `
+      <div class="jco-header">
+        <span class="jco-title">${up ? 'Create account' : 'Sign in'}</span>
+        <button class="jco-close" title="Close (Esc)">&#x2715;</button>
+      </div>
+      <div class="jco-body">
+        ${up ? '<div class="jco-field"><label>Name</label><input type="text" name="name" autocomplete="name" /></div>' : ''}
+        <div class="jco-field">
+          <label>Email</label>
+          <input type="text" name="email" autocomplete="email" />
+        </div>
+        <div class="jco-field">
+          <label>Password</label>
+          <input type="password" name="password" autocomplete="${up ? 'new-password' : 'current-password'}" />
+        </div>
+        <div class="jco-banner" style="display:none"></div>
+        <button class="jco-submit">${up ? 'Create account' : 'Sign in'}</button>
+        <button class="jco-switch" type="button">${up ? 'I already have an account' : 'Create an account'}</button>
       </div>
     `;
   }
@@ -405,7 +404,7 @@
   }
 
   // hideOverlay: user explicitly closed — keep DOM so reopening is instant
-  // and doesn't need a new detectUser() round-trip.
+  // and doesn't need a new sign-in check.
   function hideOverlay() {
     const el = document.getElementById(OVERLAY_ID);
     if (el) el.style.display = 'none';
@@ -422,29 +421,17 @@
     // and we want the draft available on the next page load.
   }
 
-  // ── API URL resolution ─────────────────────────────────────────────────────
-  // Returns the base URL (no trailing slash, no path).
-  // Priority: Gist-cached cloudflare URL → API_BASE from config.js.
-
-  async function _getApiBase() {
-    if (GIST_CONFIG_URL) {
-      const { api_base } = await chrome.storage.local.get('api_base');
-      if (api_base) return api_base;
-    }
-    return API_BASE;
-  }
-
   // ── API call ───────────────────────────────────────────────────────────────
 
   async function postToApi(payload) {
-    const base = await _getApiBase();
+    const base = await Account.getApiBase();
     const ctrl = new AbortController();
     const t = setTimeout(() => ctrl.abort(), FETCH_TIMEOUT_MS);
     try {
       const headers = {
         'Content-Type': 'application/json',
       };
-      if (API_KEY) headers['X-API-Key'] = API_KEY;
+      headers.Authorization = 'Bearer ' + await Account.token();
       const res = await fetch(base + '/add-application', {
         method: 'POST',
         headers,
@@ -523,14 +510,15 @@
 
   // ── Submit handler ─────────────────────────────────────────────────────────
 
-  async function handleSubmit(overlay) {
+  // decision: who guessed the company and title, for the server's decision log (null when the
+  // job form was opened by hand, so nothing was guessed).
+  async function handleSubmit(overlay, decision = null) {
     const get = (name) => (overlay.querySelector(`[name="${name}"]`)?.value || '').trim();
 
     const company   = get('company');
     const job_url   = get('job_url');
     const job_title = get('job_title') || null;
     const status    = get('status');
-    const user_id   = parseInt(get('user_id'), 10);
 
     if (!company) {
       overlay.querySelector('[name="company"]').classList.add('jco-error');
@@ -542,8 +530,14 @@
     btn.disabled = true;
     btn.textContent = 'Saving…';
 
-    const payload = { company, job_url, job_title, status, user_id };
-    const result  = await postToApi(payload);
+    const payload = { company, job_url, job_title, status };
+    const result  = await postToApi(decision ? { ...payload, decision } : payload);
+
+    if (result.ok && result.status === 401) {
+      await Account.forget();
+      _switchToJobForm();
+      return;
+    }
 
     if (result.ok) {
       if (result.data.created) {
@@ -629,23 +623,56 @@
   }
 
   function _showJobForm(lowConfidence = false) {
-    const title   = extractTitle();
-    const company = extractCompany();
-    const url     = window.location.href;
-    detectUser((detectedUser) => {
+    const job     = _submittedJob;
+    _submittedJob = null;
+    const title   = job ? job.title   || '' : extractTitle();
+    const company = job ? job.company || '' : extractCompany();
+    const url     = job?.url || window.location.href;
+    const decision = job?.decision || null;
+    Account.current().then((account) => {
+      if (!account) { _showSignIn('sign-in'); return; }
       const overlay    = document.createElement('div');
       overlay.id       = OVERLAY_ID;
-      overlay.innerHTML = buildOverlayHTML(title, company, url, detectedUser);
+      overlay.innerHTML = buildOverlayHTML(title, company, url, account.user);
       document.body.appendChild(overlay);
       overlay.querySelector('.jco-close').addEventListener('click', hideOverlay);
+      overlay.querySelector('.jco-signout').addEventListener('click', async () => {
+        await Account.signOut();
+        _switchToJobForm();
+      });
       overlay.querySelectorAll('input').forEach(inp =>
         inp.addEventListener('input', () => inp.classList.remove('jco-error'))
       );
-      overlay.querySelector('.jco-submit').addEventListener('click', () => handleSubmit(overlay));
+      overlay.querySelector('.jco-submit').addEventListener('click', () => handleSubmit(overlay, decision));
       overlay.querySelector('.jco-switch').addEventListener('click', () => _switchToWatchlistForm());
-      if (lowConfidence) showBanner(overlay, "Couldn't confirm this is a job page — verify details before saving.", 'duplicate');
-      overlay.querySelector('select')?.focus();
+      if (job) showBanner(overlay, 'Application sent. Check the company and title, then add it to the pipeline.', 'success');
+      else if (lowConfidence) showBanner(overlay, "Couldn't confirm this is a job page — verify details before saving.", 'duplicate');
+      overlay.querySelector('input:not([readonly])')?.focus();
     });
+  }
+
+  // Sign-in / sign-up form. On success the job form opens (it reads the new sign-in itself).
+  function _showSignIn(mode) {
+    document.getElementById(OVERLAY_ID)?.remove();
+    const overlay = document.createElement('div');
+    overlay.id = OVERLAY_ID;
+    overlay.innerHTML = buildSignInHTML(mode);
+    document.body.appendChild(overlay);
+    overlay.querySelector('.jco-close').addEventListener('click', hideOverlay);
+    overlay.querySelector('.jco-switch').addEventListener('click', () => _showSignIn(mode === 'sign-up' ? 'sign-in' : 'sign-up'));
+    overlay.querySelector('.jco-submit').addEventListener('click', async () => {
+      const get = (name) => (overlay.querySelector(`[name="${name}"]`)?.value || '').trim();
+      const btn = overlay.querySelector('.jco-submit');
+      btn.disabled = true;
+      const password = overlay.querySelector('[name="password"]').value;
+      const result = mode === 'sign-up'
+        ? await Account.signUp(get('email'), get('name'), password)
+        : await Account.signIn(get('email'), password);
+      if (result.ok) { _switchToJobForm(); return; }
+      showBanner(overlay, result.error, 'error');
+      btn.disabled = false;
+    });
+    overlay.querySelector('input')?.focus();
   }
 
   function _switchToJobForm() {
@@ -680,9 +707,11 @@
 
   // ── Timer helpers ──────────────────────────────────────────────────────────
 
+  // Only a listing page opens the form by itself (the watchlist form). A job page waits for a
+  // detected Submit (autofill) or the toolbar icon.
   function armTimer() {
     clearTimeout(_autoTimer);
-    if (document.visibilityState === 'hidden') return;
+    if (document.visibilityState === 'hidden' || detectPageMode().mode !== 'listing') return;
     _autoTimer = setTimeout(showOverlay, 4000);
   }
 
@@ -755,6 +784,11 @@
 
   chrome.runtime.onMessage.addListener((msg) => {
     if (msg.type === 'SHOW_OVERLAY') showOverlay();
+    if (msg.type === 'SHOW_SUBMITTED_JOB') {
+      _submittedJob = msg.job || {};
+      document.getElementById(OVERLAY_ID)?.remove();
+      _showJobForm();
+    }
     if (msg.type === 'FILL_JOB_URL') {
       // URL captured from a new tab opened from this listing page
       const overlay = document.getElementById(OVERLAY_ID);
@@ -780,6 +814,8 @@
     // background retrieved it and passed it here synchronously before injecting us.
     _switchToWatchlistForm();
     _applyDraft(document.getElementById(OVERLAY_ID), window.__jobCaptureDraft || null, window.__jobCaptureSampleUrl);
+  } else if (window.__jobCaptureJob) {
+    _showJobForm();
   } else if (window.__jobCaptureImmediate) {
     showOverlay();
   } else {
