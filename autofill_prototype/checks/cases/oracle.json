@@ -1,0 +1,15 @@
+{
+  "url": "https://fa-test.fa.ocs.oraclecloud.com/hcmUI/CandidateExperience/en/sites/Acme/job/1/apply/section/1/",
+  "answers": {
+    "First Name": "Sam",
+    "Country": "United States",
+    "Address Line 1": "1 Main Street",
+    "State": "New Jersey",
+    "Gender": "Male",
+    "Are you 18 years old or older?": {"value": "Yes", "root": "adult"},
+    "Are you legally authorized to work here?": {"value": "Yes", "root": "authorized"},
+    "Preferred Location": "Boston"
+  },
+  "after": "#submit",
+  "submits": false
+}

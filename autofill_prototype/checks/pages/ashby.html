@@ -1,0 +1,45 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Engineer</title></head>
+<body>
+<div id="form">
+  <div><label for="name">Name *</label><input id="name" type="text" required></div>
+  <div><label for="email">Email *</label><input id="email" type="email" required></div>
+  <div><label>Resume *</label><input id="_systemfield_resume" type="file"></div>
+  <div class="question"><label>Are you authorized to work in the US? *</label>
+    <div class="yesno"><button type="button" aria-pressed="false">Yes</button><button type="button" aria-pressed="false">No</button></div></div>
+  <div class="question"><label>Will you need sponsorship?</label>
+    <div class="yesno"><button type="button" aria-pressed="false">Yes</button><button type="button" aria-pressed="false">No</button></div></div>
+  <!-- Ashby's Location: its label points at nothing, and the box has no id or label of its own -->
+  <div class="ashby-application-form-field-entry">
+    <label class="ashby-application-form-question-title" for="_systemfield_location">Location</label>
+    <div class="control"><div class="value"><input class="ashby-application-form-input-autocomplete" role="combobox"
+      placeholder="Start typing..." data-search
+      data-options="Austin, Texas, United States|Boston, Massachusetts, United States|Boston, Lincolnshire, England, United Kingdom"></div></div>
+  </div>
+  <fieldset><legend>How did you hear about us?</legend>
+    <label><input type="radio" name="heard" value="a"> Friend</label>
+    <label><input type="radio" name="heard" value="b"> Job board</label>
+  </fieldset>
+  <!-- Ashby's radio circles and tick-box groups: the title is a label, not a legend -->
+  <fieldset class="ashby-application-form-input-radio-group">
+    <label class="ashby-application-form-question-title" for="exp">Years of experience</label>
+    <div><input type="radio" id="exp1" name="exp" value="1"><label for="exp1">Less than 2</label></div>
+    <div><input type="radio" id="exp2" name="exp" value="2"><label for="exp2">2-5</label></div>
+    <div><input type="radio" id="exp3" name="exp" value="3"><label for="exp3">5-8</label></div>
+  </fieldset>
+  <fieldset class="ashby-application-form-input-checkbox-group">
+    <label class="ashby-application-form-question-title" for="eth">How would you describe your background? (mark all that apply)</label>
+    <div><input type="checkbox" id="eth1" name="Asian"><label for="eth1">Asian</label></div>
+    <div><input type="checkbox" id="eth2" name="Black"><label for="eth2">Black</label></div>
+    <div><input type="checkbox" id="eth3" name="Hispanic"><label for="eth3">Hispanic</label></div>
+  </fieldset>
+  <button type="button" id="submit">Submit Application</button>
+</div>
+<script src="/parts/combobox.js"></script>
+<script>
+document.querySelectorAll('.yesno').forEach((group) => group.addEventListener('click', (event) => {
+  const clicked = event.target.closest('button');
+  if (clicked) group.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b === clicked)));
+}));
+</script>
+</body></html>

@@ -1,0 +1,254 @@
+{
+ "asked": [
+  "First Name",
+  "Last Name",
+  "Email",
+  "Phone",
+  "Preferred Name",
+  "LinkedIn Profile",
+  "Why Acme?",
+  "Are you legally authorized to work in the United States?",
+  "Location (City)",
+  "Which state do you live in?",
+  "I certify that my answers are true. Type your full name [sign]",
+  "Social Security Number"
+ ],
+ "boxes": {
+  "ack": "Acknowledge",
+  "auth": "Yes",
+  "company-name-0": "Initech",
+  "company-name-1": "Globex",
+  "consent": true,
+  "current-role-0_1": true,
+  "current-role-1_1": false,
+  "degree--0": "Master's Degree",
+  "discipline--0": "Computer Science",
+  "email": "sam@example.test",
+  "end-date-month-0": "Select...",
+  "end-date-month-1": "December",
+  "end-date-year-0": "",
+  "end-date-year-1": "2022",
+  "first_name": "Sam",
+  "last_name": "Rivera",
+  "linkedin": "https://linkedin.example.test/sam",
+  "location": "Boston, Massachusetts, United States",
+  "phone": "5550100200",
+  "preferred": "Sam",
+  "resume": "resume.pdf",
+  "school--0": "",
+  "secret": "",
+  "signature": "Sam Rivera",
+  "site_search": "",
+  "start-date-month-0": "June",
+  "start-date-month-1": "June",
+  "start-date-year-0": "2024",
+  "start-date-year-1": "2022",
+  "state": "New Jersey",
+  "title-0": "Engineer",
+  "title-1": "Intern",
+  "trap": "",
+  "why": ""
+ },
+ "choose": [
+  {
+   "label": "Which state do you live in?",
+   "options": [
+    "Massachusetts",
+    "New Jersey",
+    "Texas"
+   ],
+   "value": "NJ"
+  }
+ ],
+ "company": [
+  "",
+  "Acme"
+ ],
+ "fill_log": [
+  {
+   "filled": 15,
+   "filled_required": 8,
+   "left_blank": 4,
+   "required_questions": 8,
+   "total_questions": 19,
+   "watched_boxes": 9
+  }
+ ],
+ "fill_log_sent_on_click": [
+  false,
+  true
+ ],
+ "job_offered": [
+  {
+   "company": "Acme",
+   "decision": {
+    "company": {
+     "candidates": [
+      {
+       "from_rule": "titleParts",
+       "model_count": null,
+       "name": "Acme",
+       "rule_count": 3
+      }
+     ],
+     "decided_by": "rules",
+     "guess": "Acme",
+     "model_version": ""
+    },
+    "title": {
+     "candidates": [
+      {
+       "name": "Engineer",
+       "rule_count": 1
+      }
+     ],
+     "guess": "Engineer",
+     "source": "votes"
+    }
+   },
+   "title": "Engineer",
+   "url": "https://job-boards.greenhouse.io/acme/jobs/123"
+  }
+ ],
+ "page_errors": [],
+ "panel": [
+  "Filled 15: Resume, I acknowledge the privacy notice, First Name, Last Name, Email, Phone, LinkedIn Profile, Are you legally authorized to work in the United States?, Location (City), Which state do you live in?, I certify that my answers are true. Type your full name, Consent, Job 1 (Initech), Job 2 (Globex), School 1 (Hill Valley College)",
+  "CONSENT given: I acknowledge the privacy notice",
+  "CONSENT given: I certify that my answers are true. Type your full name",
+  "CONSENT given: Consent",
+  "CHECK LinkedIn Profile",
+  "matched: LinkedIn URL (0.93)",
+  "CHECK Which state do you live in?",
+  "picked \"New Jersey\" by state/country lookup",
+  "CHECK Job 1 (Initech)",
+  "from your saved list",
+  "CHECK Job 2 (Globex)",
+  "from your saved list",
+  "CHECK School 1 (Hill Valley College)",
+  "from your saved list",
+  "Left for you 4:",
+  "- Preferred Name: already filled with \"Sam\", which is not your saved answer",
+  "- Why Acme?: no saved answer matched this question",
+  "- Social Security Number: private information, never filled",
+  "- School 1 (Hill Valley College): School: your answer \"Hill Valley College\" was not found in the choices"
+ ],
+ "saved_on_click": [
+  {
+   "answers": [
+    {
+     "field": "first_name|First Name",
+     "filled": false,
+     "from": "",
+     "kept": true,
+     "label": "First Name",
+     "method": "",
+     "root": "",
+     "value": "Sam"
+    },
+    {
+     "field": "last_name|Last Name",
+     "filled": false,
+     "from": "",
+     "kept": true,
+     "label": "Last Name",
+     "method": "",
+     "root": "",
+     "value": "Rivera"
+    },
+    {
+     "field": "email|Email",
+     "filled": false,
+     "from": "",
+     "kept": true,
+     "label": "Email",
+     "method": "",
+     "root": "",
+     "value": "sam@example.test"
+    },
+    {
+     "field": "phone|Phone",
+     "filled": false,
+     "from": "",
+     "kept": true,
+     "label": "Phone",
+     "method": "",
+     "root": "",
+     "value": "5550100200"
+    },
+    {
+     "field": "preferred|Preferred Name",
+     "filled": false,
+     "from": "",
+     "kept": false,
+     "label": "Preferred Name",
+     "method": "",
+     "root": "",
+     "value": "Sam"
+    },
+    {
+     "field": "linkedin|LinkedIn Profile",
+     "filled": false,
+     "from": "",
+     "kept": true,
+     "label": "LinkedIn Profile",
+     "method": "",
+     "root": "",
+     "value": "https://linkedin.example.test/sam"
+    },
+    {
+     "field": "auth|Are you legally authorized to work in the United States?",
+     "filled": true,
+     "from": "Yes",
+     "kept": true,
+     "label": "Are you legally authorized to work in the United States?",
+     "method": "",
+     "root": "work_auth",
+     "value": "Yes"
+    },
+    {
+     "field": "location|Location (City)",
+     "filled": false,
+     "from": "",
+     "kept": true,
+     "label": "Location (City)",
+     "method": "",
+     "root": "",
+     "value": "Boston, Massachusetts, United States"
+    },
+    {
+     "field": "state|Which state do you live in?",
+     "filled": true,
+     "from": "New Jersey",
+     "kept": true,
+     "label": "Which state do you live in?",
+     "method": "lookup",
+     "root": "state",
+     "value": "New Jersey"
+    }
+   ],
+   "key": "https://job-boards.greenhouse.io/acme/jobs/123?",
+   "submitted": false
+  },
+  {
+   "answers": [],
+   "key": "https://job-boards.greenhouse.io/acme/jobs/123?",
+   "submitted": true
+  }
+ ],
+ "unknown_reports": [
+  {
+   "boxes": 34,
+   "buttons": 3,
+   "labels": [
+    "School 1: School"
+   ],
+   "problems": [
+    {
+     "label": "School 1: School",
+     "problem": "your answer \"\" was not found in the choices"
+    }
+   ],
+   "what": "fill: 1 not understood"
+  }
+ ]
+}

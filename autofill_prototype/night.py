@@ -1,0 +1,481 @@
+"""Learning step. Run it when you are done applying (not while filling a form).
+
+1. Gemma labels the pairs Quora compared (question text only goes to Google, never your answers).
+1b. Every pair that waits for you (Quora against Gemma, and the last check's wrong pairs) is emailed in one email.
+2. Where Quora and Gemma disagree, you are asked. Such a pair is trained only with your answer.
+3. A copy of Quora is trained on the new labels.
+4. The copy is checked against the questions you saved: wrong fills, misses and score change.
+   It is used only if it has no wrong fill and no more misses than the current one.
+   The result is one row in the autofill_check_run table (check_run.py), kept for good.
+0. First, wordings the wording monitor suspended (most users changed what they filled) are
+   emailed to you and you decide each: same restores the link, different gives it its own answer.
+5. You are asked about the pairs the check got wrong. Your answer joins or separates the two
+   questions and is trained the next run. Gemma's label is shown beside the pair if there is
+   one. Pairs you skipped are asked again at the start of the next run.
+Two questions that each have their own profile field are never joined: a "same" for them
+(yours or Gemma's) is warned about and trained as "different".
+Restart server.py afterwards to use a new model.
+
+Run:  <venv python> autofill_prototype/night.py
+"""
+import json
+import os
+import re
+import shutil
+import time
+import urllib.error
+import urllib.request
+
+import numpy as np
+import torch
+
+import check_run
+import matching
+import mismatch_report
+import monitor
+import monitor_report
+import notify
+import tables
+
+GEMMA_MODEL = os.environ.get("AUTOFILL_GEMMA", "gemma-4-26b-a4b-it")
+GEMMA_PAUSE = float(os.environ.get("AUTOFILL_GEMMA_PAUSE", "3"))
+ENV_FILE = os.environ.get("AUTOFILL_ENV_FILE", os.path.join(tables.HERE, "..", ".env"))
+LR = float(os.environ.get("AUTOFILL_LR", "5e-6"))
+EPOCHS = int(os.environ.get("AUTOFILL_EPOCHS", "2"))
+BATCH = int(os.environ.get("AUTOFILL_BATCH", "8"))
+CHECK_K = int(os.environ.get("AUTOFILL_CHECK_K", "3"))
+FAILED = os.path.join(tables.DATA, "check_failed.csv")
+FAILED_COLS = ["should_be", "a", "b", "current", "new", "gemma", "graph", "admin"]
+
+PROMPT = """You compare questions from job application forms.
+
+New question: "%s"
+
+Saved questions:
+%s
+
+For each saved question decide whether one stored answer can serve both:
+- "same": for every applicant, the correct answer to the two questions is always identical.
+- "opposite": both are yes/no questions and the correct answers are always the reverse of each other.
+- "different": anything else, including a different company relationship (worked, applied,
+  interviewed), current versus ever, a different country, place or skill, an extra condition,
+  or any doubt. A wrong "same" is much worse than "different".
+"This company" means the company being applied to.
+
+Reply with only a JSON list with one entry per saved question, in order, e.g. ["same", "different"]."""
+
+
+def api_key():
+    with open(ENV_FILE, encoding="utf-8") as f:
+        env = dict(line.strip().split("=", 1) for line in f if "=" in line and not line.startswith("#"))
+    for name in ("GEMINI_API_KEY_USER_1", "GOOGLE_API_KEY", "GEMINI_API_KEY"):
+        if env.get(name):
+            return env[name].strip().strip("\"'")
+    raise SystemExit("no Gemini key in %s" % ENV_FILE)
+
+
+def gemma(key, new, saved):
+    listing = "\n".join('%d. "%s"' % (i, s) for i, s in enumerate(saved, 1))
+    body = {"contents": [{"parts": [{"text": PROMPT % (new, listing)}]}], "generationConfig": {"temperature": 0}}
+    request = urllib.request.Request(
+        "https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent" % GEMMA_MODEL,
+        json.dumps(body).encode(), {"Content-Type": "application/json", "x-goog-api-key": key})
+    with urllib.request.urlopen(request, timeout=90) as response:
+        parts = json.load(response)["candidates"][0]["content"]["parts"]
+    text = "".join(p.get("text", "") for p in parts if not p.get("thought"))
+    for found in reversed(re.findall(r"\[[^\[\]]*\]", text)):
+        try:
+            reply = json.loads(found)
+        except ValueError:
+            continue
+        if len(reply) == len(saved) and all(v in ("same", "opposite", "different") for v in reply):
+            return reply
+    return None
+
+
+def label(rows):
+    todo = {}
+    for r in rows:
+        if not r["gemma"] and not r.get("admin"):
+            todo.setdefault(r["new"], []).append(r)
+    if not todo:
+        return
+    key = api_key()
+    print("Gemma: %d questions to label" % len(todo))
+    for i, (new, group) in enumerate(todo.items(), 1):
+        try:
+            reply = gemma(key, new, [r["saved"] for r in group])
+        except urllib.error.HTTPError as e:
+            if e.code == 429:
+                print("Gemma quota reached; the rest will be labelled next time")
+                return
+            print("  Gemma error %d, skipped one" % e.code)
+            continue
+        except (OSError, KeyError, IndexError, ValueError) as e:
+            print("  Gemma failed (%s), skipped one" % type(e).__name__)
+            continue
+        if reply:
+            for r, verdict in zip(group, reply):
+                r["gemma"] = verdict
+            tables.save_pair_columns(group, "gemma")
+        print("  %d / %d" % (i, len(todo)), flush=True)
+        time.sleep(GEMMA_PAUSE)
+
+
+def quora_verdict(row):
+    """What Quora decided when it judged the pair."""
+    if row.get("quora"):
+        return row["quora"]
+    scores = (row["score_new_first"], row["score_saved_first"])
+    return "same" if all(x and float(x) >= matching.THRESHOLD for x in scores) else "different"
+
+
+def mismatch(row):
+    return (quora_verdict(row) == "same") != (row["gemma"] == "same")
+
+
+def pair_rows(rows, a, b):
+    """The training-table rows of two questions, in either order."""
+    wanted = {a.lower(), b.lower()}
+    return [r for r in rows if {r["new"].lower(), r["saved"].lower()} == wanted]
+
+
+def first_of(rows, column):
+    return next((r[column] for r in rows if r.get(column)), "")
+
+
+def graph_relation(store, a, b, found):
+    root = store.root_of.get(a.lower())
+    if not root or root != store.root_of.get(b.lower()):
+        return "different roots"
+    linked = any(r.get("picked") == "yes" for r in found)
+    return "same root, direct link" if linked else "same root, no direct link"
+
+
+def ask(question="One answer fits both?"):
+    """s, d, q (stop), or "" to skip."""
+    answer = None
+    while answer not in ("s", "d", "q", ""):
+        try:
+            answer = input("  %s s = yes, d = no, Enter = skip, q = stop: " % question).strip().lower()
+        except EOFError:
+            return "q"
+    return answer
+
+
+def review_suspended():
+    """4.3: wordings the monitor stopped because most users changed what they filled. The table is
+    emailed, then you decide each one: same = the link is restored, different = its own answer."""
+    store = tables.Store()
+    found = monitor_report.entries(store)
+    if not found:
+        return
+    body = monitor_report.text(found)
+    print("\n%d wordings are suspended: most users changed what they filled.\n\n%s" % (len(found), body))
+    notify.send("Autofill: %d suspended wording(s)" % len(found), body)
+    for e in found:
+        print('\n"%s"' % e["wording"])
+        answer = ask("Is its link to the answer right?")
+        if answer == "q":
+            return
+        if not answer:
+            continue
+        verdict = "same" if answer == "s" else "different"
+        print("  " + monitor.decide(store, e["wording"], verdict))
+        if verdict == "different":
+            monitor.train_not_same(store, e["wording"])
+
+
+def settle(store, a, b, verdict):
+    """"same" can't join two profile fields: you are warned, and the pair counts as "different"."""
+    ra, rb = store.root_of.get(a.lower()), store.root_of.get(b.lower())
+    if verdict != "same" or ra == rb or ra not in store.fields or rb not in store.fields:
+        return verdict
+    print('\n  WARNING: "%s" and "%s" have separate answers (%s, %s), so they are not joined.\n'
+          '  The pair is trained as "different".' % (a, b, ra, rb))
+    return "different"
+
+
+def fix_old_marks():
+    """Pairs you marked "same" earlier although each question has its own profile field."""
+    store, rows = tables.Store(), tables.read_pairs()
+    changed = [r for r in rows if r.get("admin") == "same" and settle(store, r["new"], r["saved"], "same") != "same"]
+    for r in changed:
+        r["admin"], r["learned"] = "different", ""
+    if changed:
+        tables.write_pairs(rows)
+
+
+def decide(store, a, b, verdict, found):
+    """Applies your answer to the saved questions."""
+    store.load()
+    if verdict == "same":
+        return store.join(a, b)
+    linked = next((r for r in found if r.get("picked") == "yes"), None)
+    if linked:
+        return store.split(linked["new"], linked["saved"], True)
+    return store.split(a, b, False)
+
+
+def wrong_in_check(row):
+    """The new model of that check disagreed with the saved questions."""
+    return (float(row["new"]) >= matching.THRESHOLD) != (row["should_be"] == "same")
+
+
+def model_verdict(f):
+    """What the new model of that check said about the pair."""
+    return "same" if float(f["new"]) >= matching.THRESHOLD else "different"
+
+
+def failed_waiting(failed, rows):
+    """The pairs the last check got wrong that you have not answered yet."""
+    return [f for f in failed if wrong_in_check(f) and not f.get("admin")
+            and not first_of(pair_rows(rows, f["a"], f["b"]), "admin")]
+
+
+def mismatch_waiting(rows):
+    """The pairs Quora and Gemma disagree on that you have not answered yet."""
+    return [r for r in rows if r["gemma"] and not r["learned"] and not r.get("admin") and mismatch(r)]
+
+
+def email_waiting(rows):
+    """One email with every pair that waits for you (design 6, "The admin email"); also printed."""
+    mismatches, failed = mismatch_waiting(rows), failed_waiting(tables.read(FAILED), rows)
+    if not mismatches and not failed:
+        return
+    body = mismatch_report.text([dict(r, quora_says=quora_verdict(r)) for r in mismatches],
+                                [dict(f, model_says=model_verdict(f)) for f in failed])
+    print("\n%s" % body)
+    notify.send("Autofill: %d pair(s) wait for your answer" % (len(mismatches) + len(failed)), body)
+
+
+def review_failed():
+    """Ask about the pairs the last check got wrong."""
+    failed = tables.read(FAILED)
+    rows = tables.read_pairs()
+    waiting = failed_waiting(failed, rows)
+    if not waiting:
+        return
+    print("\n%d pairs the last check got wrong. Your answer is the one trained." % len(waiting))
+    store = tables.Store()
+    for i, f in enumerate(waiting, 1):
+        a, b = f["a"], f["b"]
+        found = pair_rows(tables.read_pairs(), a, b)
+        store.load()
+        model = model_verdict(f)
+        print("\n[%d / %d]\n  A: %s\n  B: %s" % (i, len(waiting), a, b))
+        print("  Model: %s    Now: %s    Gemma: %s"
+              % (model, graph_relation(store, a, b, found), first_of(found, "gemma") or "no label"))
+        answer = ask()
+        if answer == "q":
+            return
+        if not answer:
+            continue
+        store.load()
+        verdict = settle(store, a, b, "same" if answer == "s" else "different")
+        rows = tables.read_pairs()  # the server may have added pairs while you were reading
+        found = pair_rows(rows, a, b)
+        note = decide(store, a, b, verdict, found)
+        if not found:
+            found = [{"new": a, "saved": b, "quora": model, "model": "check"}]
+            rows += found
+        for r in found:
+            r["admin"], r["learned"] = verdict, ""
+        tables.write_pairs(rows)
+        f["admin"] = verdict
+        tables.write(FAILED, FAILED_COLS,failed)
+        if note:
+            print("  " + note)
+
+
+def review(rows):
+    """Ask about every pair Quora and Gemma disagree on that you have not answered yet."""
+    waiting = mismatch_waiting(rows)
+    if not waiting:
+        return
+    print("\n%d pairs where Quora and Gemma disagree. Your answer is the one trained." % len(waiting))
+    store = tables.Store()
+    for i, r in enumerate(waiting, 1):
+        print("\n[%d / %d]\n  A: %s\n  B: %s" % (i, len(waiting), r["new"], r["saved"]))
+        print("  Quora: %s    Gemma: %s" % (quora_verdict(r), r["gemma"]))
+        answer = ask()
+        if answer == "q":
+            return
+        if not answer:
+            continue
+        store.load()
+        r["admin"] = settle(store, r["new"], r["saved"], "same" if answer == "s" else "different")
+        note = decide(store, r["new"], r["saved"], r["admin"], [r])
+        tables.save_pair_columns([r], "admin")
+        if note:
+            print("  " + note)
+
+
+def check_pairs(m):
+    """(wording, wording, should be same): farthest pair inside an answer, nearest pairs across answers."""
+    texts = list(m.store.texts.values())
+    root = [m.store.root_of[t.lower()] for t in texts]
+    e = m.embed(texts)
+    sims = e @ e.T
+    pairs = {}
+    for r in set(root):
+        mine = [i for i, x in enumerate(root) if x == r]
+        if len(mine) > 1:
+            pairs[min(((a, b) for a in mine for b in mine if a < b), key=lambda p: sims[p])] = True
+    for a in range(len(texts)):
+        others = [b for b in range(len(texts)) if root[b] != root[a]]
+        for b in sorted(others, key=lambda b: -sims[a, b])[:CHECK_K]:
+            pairs.setdefault((min(a, b), max(a, b)), False)
+    index = {t.lower(): i for i, t in enumerate(texts)}
+    for r in tables.read_pairs():  # a pair you decided is tested every time
+        a, b = index.get(r["new"].lower()), index.get(r["saved"].lower())
+        if r.get("admin") and a is not None and b is not None and a != b:
+            pairs.setdefault((min(a, b), max(a, b)), root[a] == root[b])
+    return [(texts[a], texts[b], same) for (a, b), same in pairs.items()]
+
+
+def judge(m, pairs):
+    """The score of each pair: the lower of the two orders, which is what decides."""
+    one = m.quora.predict([(a, b) for a, b, _ in pairs], batch_size=BATCH, show_progress_bar=False)
+    two = m.quora.predict([(b, a) for a, b, _ in pairs], batch_size=BATCH, show_progress_bar=False)
+    return np.minimum(one, two).astype(float)
+
+
+def show_failed(before, after, pairs):
+    """Prints every pair the current or the new model gets wrong, and saves the list."""
+    rows = []
+    table = tables.read_pairs()
+    store = tables.Store()
+    for title, wanted in (("WRONG FILLS (should be different)", False), ("MISSES (should be same)", True)):
+        failed = [(a, b, old, new) for (a, b, same), old, new in zip(pairs, before, after)
+                  if same == wanted and any((s >= matching.THRESHOLD) != same for s in (old, new))]
+        if not failed:
+            continue
+        print("\n%s    same from %.2f" % (title, matching.THRESHOLD))
+        for i, (a, b, old, new) in enumerate(failed, 1):
+            who = [n for n, s in (("current", old), ("new", new)) if (s >= matching.THRESHOLD) != wanted]
+            print("\n[%d] %.2f -> %.2f   wrong in: %s\n  A: %s\n  B: %s" % (i, old, new, ", ".join(who), a, b))
+            found = pair_rows(table, a, b)
+            rows.append({"should_be": "same" if wanted else "different", "a": a, "b": b,
+                         "current": "%.3f" % old, "new": "%.3f" % new, "gemma": first_of(found, "gemma"),
+                         "graph": graph_relation(store, a, b, found), "admin": first_of(found, "admin")})
+    tables.write(FAILED, FAILED_COLS,rows)
+
+
+def report(before, after, pairs, old_model):
+    """Prints old against new and writes the check run row (11.5); returns True when the new model may be used."""
+    show_failed(before, after, pairs)
+    old, new = (check_run.errors(s, pairs, matching.THRESHOLD) for s in (before, after))
+    print("\ncheck on %d pairs             old -> new" % len(pairs))
+    print("  wrong fills                 %3d -> %d" % (old[0], new[0]))
+    print("  misses                      %3d -> %d" % (old[1], new[1]))
+    change = {}
+    for name, wanted in (("different", False), ("same", True)):
+        change[wanted], count = check_run.mean_change(after, before, pairs, wanted)
+        if count:
+            print("  mean score change, %-9s %+.3f  (%d pairs)" % (name, change[wanted], count))
+    if change[False] > 0:
+        print('  WARNING: scores of "different" pairs went up, so Quora got looser.')
+    used, why = check_run.decide(old, new)
+    table, store = tables.read_pairs(), tables.Store()
+
+    def details(a, b):
+        found = pair_rows(table, a, b)
+        return graph_relation(store, a, b, found), first_of(found, "gemma")
+
+    run, left_out = check_run.save(
+        check_run.make_row(old_model, time.strftime("trained %Y-%m-%d %H:%M"), pairs, old, new, change[True],
+                           change[False], used, why),
+        check_run.result_rows(pairs, before, after, matching.THRESHOLD, details))
+    print("  check run %d saved in the database: %s" % (run, "went live" if used else "rolled back"))
+    if left_out:
+        print("  %d pair(s) not kept: a question in them is not in autofill_wording yet" % left_out)
+    return used
+
+
+def train_again(scores, pairs):
+    """A pair you decided that the new model still gets wrong stays in the training table."""
+    rows = tables.read_pairs()
+    failed = [r for (a, b, _), score in zip(pairs, scores) for r in pair_rows(rows, a, b)
+              if r.get("admin") and (score >= matching.THRESHOLD) != (r["admin"] == "same")]
+    for r in failed:
+        r["learned"] = ""
+    tables.save_pair_columns(failed, "learned")
+
+
+def keep_previous(live):
+    """Saved models are the live one and the one before it (design 6): the old live model becomes
+    "<live>.previous", replacing the one before that."""
+    if not os.path.isdir(live):
+        return
+    previous = live + ".previous"
+    shutil.rmtree(previous, ignore_errors=True)
+    os.replace(live, previous)
+
+
+def main():
+    fix_old_marks()
+    review_suspended()
+    rows = tables.read_pairs()
+    for r in rows:
+        r.setdefault("admin", "")
+    label(rows)
+    email_waiting(rows)   # before you are asked anything, so the email lists everything that waits
+    review_failed()
+    rows = tables.read_pairs()   # review_failed saved your answers
+    for r in rows:
+        r.setdefault("admin", "")
+    review(rows)
+    new = [r for r in rows if (r["gemma"] or r["admin"]) and not r["learned"]]
+    todo = [r for r in new if r.get("admin") or not mismatch(r)]
+    if len(new) > len(todo):
+        print("%d pairs wait for your answer and are not trained" % (len(new) - len(todo)))
+    if not todo:
+        print("nothing new to learn")
+        return
+    store = tables.Store()  # Gemma's "same" on two profile fields is "different" too
+    target = [1.0 if settle(store, r["new"], r["saved"], r.get("admin") or r["gemma"]) == "same" else 0.0
+              for r in todo]
+    m = matching.Matcher()
+    pairs = check_pairs(m)
+    before = judge(m, pairs)
+
+    examples = [(r["new"], r["saved"], t) for r, t in zip(todo, target)]
+    examples += [(b, a, t) for a, b, t in examples]
+    torch.manual_seed(0)
+    rng = np.random.default_rng(0)
+    q = m.quora
+    opt = torch.optim.AdamW(q.model.parameters(), lr=LR)
+    print("training on %d pairs (%d same)" % (len(todo), sum(t == 1.0 for t in target)))
+    for epoch in range(EPOCHS):
+        order = rng.permutation(len(examples))
+        for i in range(0, len(examples), BATCH):
+            part = [examples[j] for j in order[i:i + BATCH]]
+            batch = q.tokenizer([a for a, _, _ in part], [b for _, b, _ in part], padding=True, truncation=True,
+                                return_tensors="pt")
+            torch.nn.functional.binary_cross_entropy_with_logits(
+                q.model(**batch).logits[:, 0], torch.tensor([t for _, _, t in part])).backward()
+            opt.step()
+            opt.zero_grad()
+        print("  pass %d done" % (epoch + 1), flush=True)
+
+    after = judge(m, pairs)
+    used = report(before, after, pairs, m.version)
+    if used:
+        tmp = matching.TRAINED + ".new"
+        q.save_pretrained(tmp)
+        keep_previous(matching.TRAINED)
+        os.replace(tmp, matching.TRAINED)
+        for r in todo:
+            r["learned"] = "yes"
+        tables.save_pair_columns(todo, "learned")
+    train_again(after, pairs)
+    review_failed()  # your answers here are trained the next run
+    if used:
+        print("saved. Restart server.py to use the new model. To undo: put %s.previous back as %s" % (matching.TRAINED, matching.TRAINED))
+    else:
+        print("NOT used (it has a wrong fill, or more misses than before). Your current model stays.")
+
+
+if __name__ == "__main__":
+    main()

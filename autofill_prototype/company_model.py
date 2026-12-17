@@ -1,0 +1,55 @@
+"""Reads a page's text for company names with GLiNER, through a helper process (company_worker.py).
+
+GLiNER takes about 0.85 GB. It is started when a page first needs it and closed after it has been
+idle for AUTOFILL_COMPANY_IDLE_S, because only closing a process gives all of its memory back.
+This file only runs and closes that process; choosing among the names is company_pick.py.
+"""
+import json
+import os
+import subprocess
+import sys
+import threading
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+IDLE_SECONDS = float(os.environ.get("AUTOFILL_COMPANY_IDLE_S", "300"))
+
+
+class CompanyReader:
+    def __init__(self):
+        self.lock = threading.Lock()   # one page at a time, and never a read while closing
+        self.process = None
+        self.timer = None
+
+    def _start(self):
+        if self.process is None or self.process.poll() is not None:
+            self.process = subprocess.Popen(
+                [sys.executable, os.path.join(HERE, "company_worker.py")],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8", bufsize=1)
+        return self.process
+
+    def _close(self):
+        with self.lock:
+            if self.process and self.process.poll() is None:
+                self.process.stdin.close()
+                self.process.wait()
+            self.process = None
+
+    def _restart_idle_timer(self):
+        if self.timer:
+            self.timer.cancel()
+        self.timer = threading.Timer(IDLE_SECONDS, self._close)
+        self.timer.daemon = True
+        self.timer.start()
+
+    def count(self, text):
+        """{name: times found}, in the order first found."""
+        with self.lock:
+            process = self._start()
+            process.stdin.write(json.dumps({"text": text}) + "\n")
+            process.stdin.flush()
+            line = process.stdout.readline()
+            if not line:
+                self.process = None
+                raise RuntimeError("the company reader stopped")
+            self._restart_idle_timer()
+            return dict((name, n) for name, n in json.loads(line)["counts"])

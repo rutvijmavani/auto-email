@@ -1,0 +1,535 @@
+{
+ "analytics": {
+  "judged": [
+   "unsure"
+  ],
+  "logged": [
+   {
+    "afterReload": false,
+    "click": {
+     "id": "analytics",
+     "tag": "button",
+     "text": "Wrap up"
+    },
+    "formSent": false,
+    "requests": [
+     {
+      "carriedAnswers": 0,
+      "files": [],
+      "ids": {
+       "received": [
+        "7f3a9c2e-1b4d-4e8a-9c61-0d5e2f8a7b34"
+       ],
+       "reused": [],
+       "sent": []
+      },
+      "method": "POST",
+      "status": 200,
+      "url": "https://careers.acme.example.test/api/ping"
+     }
+    ],
+    "sent": false,
+    "signals": {
+     "echoNeeded": 2,
+     "echoed": 0,
+     "emptyAfter": 0,
+     "emptyBefore": 0,
+     "errorsAfter": 0,
+     "errorsBefore": 0,
+     "filledAfter": 0,
+     "filledBefore": 3,
+     "gone": 3,
+     "lockedAfter": 0,
+     "lockedBefore": 0,
+     "newBoxes": 0,
+     "newNotes": []
+    },
+    "verdict": "unsure",
+    "via": "click"
+   }
+  ],
+  "page_errors": [],
+  "saved_for_good": false
+ },
+ "blocked": {
+  "judged": [
+   "blocked"
+  ],
+  "logged": [
+   {
+    "afterReload": false,
+    "click": {
+     "id": "blocked",
+     "tag": "button",
+     "text": "Done"
+    },
+    "formSent": false,
+    "requests": [],
+    "sent": false,
+    "signals": {
+     "echoNeeded": 2,
+     "echoed": 0,
+     "emptyAfter": 0,
+     "emptyBefore": 0,
+     "errorsAfter": 1,
+     "errorsBefore": 0,
+     "filledAfter": 3,
+     "filledBefore": 3,
+     "gone": 0,
+     "lockedAfter": 0,
+     "lockedBefore": 0,
+     "newBoxes": 0,
+     "newNotes": []
+    },
+    "verdict": "blocked",
+    "via": "click"
+   }
+  ],
+  "page_errors": [],
+  "saved_for_good": false
+ },
+ "greenhouse-calls": {
+  "already-on-confirmation": {
+   "expected": "unsure",
+   "judged": "unsure"
+  },
+  "captcha-only": {
+   "expected": "unsure",
+   "judged": "unsure"
+  },
+  "page-moves-to-confirmation": {
+   "expected": "submit",
+   "judged": "submit"
+  },
+  "send-among-captcha": {
+   "expected": "submit",
+   "judged": "submit"
+  },
+  "send-ok": {
+   "expected": "submit",
+   "judged": "submit"
+  },
+  "send-old-host": {
+   "expected": "submit",
+   "judged": "submit"
+  },
+  "send-refused": {
+   "expected": "unsure",
+   "judged": "unsure"
+  },
+  "send-with-errors": {
+   "expected": "submit",
+   "judged": "submit"
+  }
+ },
+ "lever-calls": {
+  "already-on-thanks": {
+   "expected": "unsure",
+   "judged": "unsure"
+  },
+  "page-moves-to-thanks": {
+   "expected": "submit",
+   "judged": "submit"
+  },
+  "page-moves-to-thanks-with-query": {
+   "expected": "submit",
+   "judged": "submit"
+  },
+  "stays-on-apply": {
+   "expected": "unsure",
+   "judged": "unsure"
+  },
+  "stays-with-errors": {
+   "expected": "blocked",
+   "judged": "blocked"
+  }
+ },
+ "next": {
+  "judged": [
+   "next"
+  ],
+  "logged": [
+   {
+    "afterReload": false,
+    "click": {
+     "id": "next",
+     "tag": "button",
+     "text": "Continue"
+    },
+    "formSent": false,
+    "requests": [],
+    "sent": false,
+    "signals": {
+     "echoNeeded": 2,
+     "echoed": 0,
+     "emptyAfter": 2,
+     "emptyBefore": 0,
+     "errorsAfter": 0,
+     "errorsBefore": 0,
+     "filledAfter": 0,
+     "filledBefore": 3,
+     "gone": 3,
+     "lockedAfter": 0,
+     "lockedBefore": 0,
+     "newBoxes": 2,
+     "newNotes": []
+    },
+    "verdict": "next",
+    "via": "click"
+   }
+  ],
+  "page_errors": [],
+  "saved_for_good": false
+ },
+ "nothing": {
+  "judged": [
+   "unsure"
+  ],
+  "logged": [
+   {
+    "afterReload": false,
+    "click": {
+     "id": "nothing",
+     "tag": "button",
+     "text": "Hmm"
+    },
+    "formSent": false,
+    "requests": [],
+    "sent": false,
+    "signals": {
+     "echoNeeded": 2,
+     "echoed": 0,
+     "emptyAfter": 0,
+     "emptyBefore": 0,
+     "errorsAfter": 0,
+     "errorsBefore": 0,
+     "filledAfter": 3,
+     "filledBefore": 3,
+     "gone": 0,
+     "lockedAfter": 0,
+     "lockedBefore": 0,
+     "newBoxes": 0,
+     "newNotes": []
+    },
+    "verdict": "unsure",
+    "via": "click"
+   }
+  ],
+  "page_errors": [],
+  "saved_for_good": false
+ },
+ "oracle-calls": {
+  "draft-create": {
+   "expected": "unsure",
+   "judged": "unsure"
+  },
+  "draft-save": {
+   "expected": "unsure",
+   "judged": "unsure"
+  },
+  "next-step-up": {
+   "expected": "next",
+   "judged": "next"
+  },
+  "next-step-up-with-errors": {
+   "expected": "next",
+   "judged": "next"
+  },
+  "no-step-in-address": {
+   "expected": "unsure",
+   "judged": "unsure"
+  },
+  "other-api": {
+   "expected": "unsure",
+   "judged": "unsure"
+  },
+  "same-step-with-errors": {
+   "expected": "blocked",
+   "judged": "blocked"
+  },
+  "send-after-uploads": {
+   "expected": "submit",
+   "judged": "submit"
+  },
+  "send-ok": {
+   "expected": "submit",
+   "judged": "submit"
+  },
+  "send-ok-any-host": {
+   "expected": "submit",
+   "judged": "submit"
+  },
+  "send-refused": {
+   "expected": "unsure",
+   "judged": "unsure"
+  },
+  "send-with-errors": {
+   "expected": "submit",
+   "judged": "submit"
+  },
+  "step-back": {
+   "expected": "unsure",
+   "judged": "unsure"
+  }
+ },
+ "review": {
+  "judged": [
+   "next"
+  ],
+  "logged": [
+   {
+    "afterReload": false,
+    "click": {
+     "id": "review",
+     "tag": "button",
+     "text": "Look over"
+    },
+    "formSent": false,
+    "requests": [],
+    "sent": false,
+    "signals": {
+     "echoNeeded": 2,
+     "echoed": 3,
+     "emptyAfter": 0,
+     "emptyBefore": 0,
+     "errorsAfter": 0,
+     "errorsBefore": 0,
+     "filledAfter": 0,
+     "filledBefore": 3,
+     "gone": 3,
+     "lockedAfter": 0,
+     "lockedBefore": 0,
+     "newBoxes": 0,
+     "newNotes": []
+    },
+    "verdict": "next",
+    "via": "click"
+   }
+  ],
+  "page_errors": [],
+  "saved_for_good": false
+ },
+ "submit-gone": {
+  "judged": [
+   "submit"
+  ],
+  "logged": [
+   {
+    "afterReload": false,
+    "click": {
+     "id": "submit-gone",
+     "tag": "button",
+     "text": "Finish"
+    },
+    "formSent": false,
+    "requests": [
+     {
+      "carriedAnswers": 3,
+      "files": [
+       "application/pdf"
+      ],
+      "ids": {
+       "received": [
+        "7f3a9c2e-1b4d-4e8a-9c61-0d5e2f8a7b34"
+       ],
+       "reused": [],
+       "sent": []
+      },
+      "method": "POST",
+      "status": 200,
+      "url": "https://careers.acme.example.test/api/apply"
+     }
+    ],
+    "sent": true,
+    "signals": {
+     "echoNeeded": 2,
+     "echoed": 0,
+     "emptyAfter": 0,
+     "emptyBefore": 0,
+     "errorsAfter": 0,
+     "errorsBefore": 0,
+     "filledAfter": 0,
+     "filledBefore": 3,
+     "gone": 3,
+     "lockedAfter": 0,
+     "lockedBefore": 0,
+     "newBoxes": 0,
+     "newNotes": []
+    },
+    "verdict": "submit",
+    "via": "click"
+   }
+  ],
+  "page_errors": [],
+  "saved_for_good": true
+ },
+ "submit-lock": {
+  "judged": [
+   "submit"
+  ],
+  "logged": [
+   {
+    "afterReload": false,
+    "click": {
+     "id": "submit-lock",
+     "tag": "button",
+     "text": "Send it"
+    },
+    "formSent": false,
+    "requests": [
+     {
+      "carriedAnswers": 3,
+      "files": [],
+      "ids": {
+       "received": [
+        "7f3a9c2e-1b4d-4e8a-9c61-0d5e2f8a7b34"
+       ],
+       "reused": [],
+       "sent": []
+      },
+      "method": "POST",
+      "status": 200,
+      "url": "https://careers.acme.example.test/api/apply"
+     }
+    ],
+    "sent": true,
+    "signals": {
+     "echoNeeded": 2,
+     "echoed": 0,
+     "emptyAfter": 0,
+     "emptyBefore": 0,
+     "errorsAfter": 0,
+     "errorsBefore": 0,
+     "filledAfter": 3,
+     "filledBefore": 3,
+     "gone": 0,
+     "lockedAfter": 3,
+     "lockedBefore": 0,
+     "newBoxes": 0,
+     "newNotes": []
+    },
+    "verdict": "submit",
+    "via": "click"
+   }
+  ],
+  "page_errors": [],
+  "saved_for_good": true
+ },
+ "submit-note": {
+  "judged": [
+   "submit"
+  ],
+  "logged": [
+   {
+    "afterReload": false,
+    "click": {
+     "id": "submit-note",
+     "tag": "button",
+     "text": "Go"
+    },
+    "formSent": false,
+    "requests": [
+     {
+      "carriedAnswers": 3,
+      "files": [],
+      "ids": {
+       "received": [
+        "7f3a9c2e-1b4d-4e8a-9c61-0d5e2f8a7b34"
+       ],
+       "reused": [],
+       "sent": []
+      },
+      "method": "POST",
+      "status": 200,
+      "url": "https://careers.acme.example.test/api/apply"
+     }
+    ],
+    "sent": true,
+    "signals": {
+     "echoNeeded": 2,
+     "echoed": 0,
+     "emptyAfter": 0,
+     "emptyBefore": 0,
+     "errorsAfter": 0,
+     "errorsBefore": 0,
+     "filledAfter": 3,
+     "filledBefore": 3,
+     "gone": 0,
+     "lockedAfter": 0,
+     "lockedBefore": 0,
+     "newBoxes": 0,
+     "newNotes": [
+      "Your application was received"
+     ]
+    },
+    "verdict": "submit",
+    "via": "click"
+   }
+  ],
+  "page_errors": [],
+  "saved_for_good": true
+ },
+ "vanish": {
+  "judged": [
+   "unsure"
+  ],
+  "logged": [
+   {
+    "afterReload": false,
+    "click": {
+     "id": "vanish",
+     "tag": "button",
+     "text": "Close"
+    },
+    "formSent": false,
+    "requests": [],
+    "sent": false,
+    "signals": {
+     "echoNeeded": 2,
+     "echoed": 0,
+     "emptyAfter": 0,
+     "emptyBefore": 0,
+     "errorsAfter": 0,
+     "errorsBefore": 0,
+     "filledAfter": 0,
+     "filledBefore": 3,
+     "gone": 3,
+     "lockedAfter": 0,
+     "lockedBefore": 0,
+     "newBoxes": 0,
+     "newNotes": []
+    },
+    "verdict": "unsure",
+    "via": "click"
+   }
+  ],
+  "page_errors": [],
+  "saved_for_good": false
+ },
+ "workday-calls": {
+  "finalize-ok": {
+   "expected": "submit",
+   "judged": "submit"
+  },
+  "finalize-refused": {
+   "expected": "unsure",
+   "judged": "unsure"
+  },
+  "other-site": {
+   "expected": "unsure",
+   "judged": "unsure"
+  },
+  "resume-only": {
+   "expected": "unsure",
+   "judged": "unsure"
+  },
+  "validate-ok": {
+   "expected": "next",
+   "judged": "next"
+  },
+  "validate-with-errors": {
+   "expected": "blocked",
+   "judged": "blocked"
+  }
+ }
+}

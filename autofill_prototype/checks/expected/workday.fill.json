@@ -1,0 +1,213 @@
+{
+ "asked": [
+  "First Name",
+  "State",
+  "Phone Device Type",
+  "Country",
+  "Gender"
+ ],
+ "boxes": {
+  "country": "Select One",
+  "education-1--degree": "Masters Degree",
+  "education-1--fieldOfStudy": "Computer Science",
+  "education-1--gradeAverage": "3.8",
+  "education-1--lastYearAttended-dateSectionYear-input": "2027",
+  "education-1--school": "Northeastern University",
+  "education-2--degree": "Bachelors Degree",
+  "education-2--fieldOfStudy": "History",
+  "education-2--gradeAverage": "",
+  "education-2--lastYearAttended-dateSectionYear-input": "2022",
+  "education-2--school": "",
+  "education-3--degree": "Masters Degree",
+  "education-3--fieldOfStudy": "History",
+  "education-3--gradeAverage": "",
+  "education-3--lastYearAttended-dateSectionYear-input": "2020",
+  "education-3--school": "Other",
+  "first": "Sam",
+  "gender": "Man",
+  "phoneType": "Mobile",
+  "resume": "resume.pdf",
+  "state": "New Jersey",
+  "state-hidden": "",
+  "workExperience-1--companyName": "Initech",
+  "workExperience-1--currentlyWorkHere": true,
+  "workExperience-1--endDate-dateSectionMonth-input": "",
+  "workExperience-1--endDate-dateSectionYear-input": "",
+  "workExperience-1--jobTitle": "Engineer",
+  "workExperience-1--location": "Boston, MA",
+  "workExperience-1--roleDescription": "Built the billing service.",
+  "workExperience-1--startDate-dateSectionMonth-input": "2",
+  "workExperience-1--startDate-dateSectionYear-input": "2024",
+  "workExperience-2--companyName": "Globex",
+  "workExperience-2--currentlyWorkHere": false,
+  "workExperience-2--endDate-dateSectionMonth-input": "12",
+  "workExperience-2--endDate-dateSectionYear-input": "2022",
+  "workExperience-2--jobTitle": "Intern",
+  "workExperience-2--location": "",
+  "workExperience-2--roleDescription": "",
+  "workExperience-2--startDate-dateSectionMonth-input": "6",
+  "workExperience-2--startDate-dateSectionYear-input": "2022"
+ },
+ "choose": [
+  {
+   "label": "State",
+   "options": [
+    "Massachusetts",
+    "New Jersey",
+    "Texas"
+   ],
+   "value": "NJ"
+  }
+ ],
+ "company": [
+  ""
+ ],
+ "fill_log": [
+  {
+   "filled": 10,
+   "filled_required": 2,
+   "left_blank": 2,
+   "required_questions": 2,
+   "total_questions": 12,
+   "watched_boxes": 4
+  }
+ ],
+ "fill_log_sent_on_click": [
+  false,
+  false
+ ],
+ "page_errors": [],
+ "panel": [
+  "Filled 10: Resume, First Name, State, Phone Device Type, Gender, Job 1 (Initech), Job 2 (Globex), School 1 (Northeastern University), School 2 (Boston University), School 3 (Hogwarts College)",
+  "CHECK State",
+  "picked \"New Jersey\" by state/country lookup",
+  "CHECK Job 1 (Initech)",
+  "from your saved list",
+  "CHECK Job 2 (Globex)",
+  "from your saved list",
+  "CHECK School 1 (Northeastern University)",
+  "from your saved list",
+  "CHECK School 2 (Boston University)",
+  "from your saved list",
+  "CHECK School 3 (Hogwarts College)",
+  "from your saved list; school not listed: picked \"Other\"",
+  "Left for you 2:",
+  "- Country: your answer \"United States\" was not found in the choices",
+  "- School 2 (Boston University): School or University: your answer \"Boston University\" was not found in the choices"
+ ],
+ "saved_on_click": [
+  {
+   "answers": [
+    {
+     "field": "first|First Name",
+     "filled": false,
+     "from": "",
+     "kept": true,
+     "label": "First Name",
+     "method": "",
+     "root": "",
+     "value": "Sam"
+    },
+    {
+     "field": "state|State",
+     "filled": true,
+     "from": "New Jersey",
+     "kept": true,
+     "label": "State",
+     "method": "lookup",
+     "root": "state",
+     "value": "New Jersey"
+    },
+    {
+     "field": "phoneType|Phone Device Type",
+     "filled": false,
+     "from": "",
+     "kept": true,
+     "label": "Phone Device Type",
+     "method": "",
+     "root": "",
+     "value": "Mobile"
+    },
+    {
+     "field": "gender|Gender",
+     "filled": true,
+     "from": "Man",
+     "kept": true,
+     "label": "Gender",
+     "method": "",
+     "root": "gender",
+     "value": "Man"
+    }
+   ],
+   "key": "https://acme.wd1.myworkdayjobs.com/en-US/careers/job/Engineer_R1?",
+   "submitted": false
+  },
+  {
+   "answers": [
+    {
+     "field": "first|First Name",
+     "filled": false,
+     "from": "",
+     "kept": true,
+     "label": "First Name",
+     "method": "",
+     "root": "",
+     "value": "Sam"
+    },
+    {
+     "field": "state|State",
+     "filled": true,
+     "from": "New Jersey",
+     "kept": true,
+     "label": "State",
+     "method": "lookup",
+     "root": "state",
+     "value": "New Jersey"
+    },
+    {
+     "field": "phoneType|Phone Device Type",
+     "filled": false,
+     "from": "",
+     "kept": true,
+     "label": "Phone Device Type",
+     "method": "",
+     "root": "",
+     "value": "Mobile"
+    },
+    {
+     "field": "gender|Gender",
+     "filled": true,
+     "from": "Man",
+     "kept": true,
+     "label": "Gender",
+     "method": "",
+     "root": "gender",
+     "value": "Man"
+    }
+   ],
+   "key": "https://acme.wd1.myworkdayjobs.com/en-US/careers/job/Engineer_R1?",
+   "submitted": false
+  }
+ ],
+ "unknown_reports": [
+  {
+   "boxes": 31,
+   "buttons": 10,
+   "labels": [
+    "Country",
+    "School 2: School or University"
+   ],
+   "problems": [
+    {
+     "label": "Country",
+     "problem": "your answer \"\" was not found in the choices"
+    },
+    {
+     "label": "School 2: School or University",
+     "problem": "your answer \"\" was not found in the choices"
+    }
+   ],
+   "what": "fill: 2 not understood"
+  }
+ ]
+}

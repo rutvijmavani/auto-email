@@ -1,0 +1,219 @@
+{
+ "asked": [
+  "Full name",
+  "Email",
+  "Phone",
+  "Current location",
+  "Current company",
+  "LinkedIn URL",
+  "GitHub URL",
+  "How did you find out about us?",
+  "Gender",
+  "Veteran status",
+  "Are you willing to relocate?"
+ ],
+ "boxes": {
+  "cards[82][field0]": false,
+  "cards[a3][field1]": "Job board",
+  "eeo[gender]": "Male",
+  "eeo[veteran]": "I am not a veteran",
+  "email": "sam@example.test",
+  "location-input": "Boston, MA, USA",
+  "name": "Sam Rivera",
+  "org": "Initech",
+  "phone": "5550100200",
+  "resume-upload-input": "resume.pdf",
+  "selected-location": "Boston, MA, USA",
+  "urls[GitHub]": "https://github.example.test/sam",
+  "urls[LinkedIn]": "https://linkedin.example.test/sam"
+ },
+ "choose": [
+  {
+   "label": "Current location",
+   "options": [
+    "Boston, MA, USA",
+    "Boston, Lincolnshire, England, United Kingdom"
+   ],
+   "value": "Boston, Massachusetts"
+  }
+ ],
+ "company": [
+  "Software Engineer (US)"
+ ],
+ "fill_log": [
+  {
+   "filled": 12,
+   "filled_required": 3,
+   "left_blank": 0,
+   "required_questions": 3,
+   "total_questions": 12,
+   "watched_boxes": 11
+  }
+ ],
+ "fill_log_sent_on_click": [
+  false,
+  true
+ ],
+ "job_offered": [
+  {
+   "company": "Software Engineer (US)",
+   "decision": {
+    "company": {
+     "candidates": [
+      {
+       "from_rule": "titleParts",
+       "model_count": null,
+       "name": "Software Engineer (US)",
+       "rule_count": 2
+      }
+     ],
+     "decided_by": "rules",
+     "guess": "Software Engineer (US)",
+     "model_version": ""
+    },
+    "title": {
+     "candidates": [
+      {
+       "name": "Software Engineer (US)",
+       "rule_count": 1
+      }
+     ],
+     "guess": "Software Engineer (US)",
+     "source": "votes"
+    }
+   },
+   "title": "Software Engineer (US)",
+   "url": "https://jobs.lever.co/acme/11111111-2222-3333-4444-555555555555"
+  }
+ ],
+ "page_errors": [],
+ "panel": [
+  "Filled 12: Resume, Full name, Email, Phone, Current location, Current company, LinkedIn URL, GitHub URL, How did you find out about us?, Gender, Veteran status, Are you willing to relocate?",
+  "CHECK Current location",
+  "picked \"Boston, MA, USA\" by state/country lookup",
+  "Left for you 0:"
+ ],
+ "saved_on_click": [
+  {
+   "answers": [
+    {
+     "field": "|Full name",
+     "filled": false,
+     "from": "",
+     "kept": true,
+     "label": "Full name",
+     "method": "",
+     "root": "",
+     "value": "Sam Rivera"
+    },
+    {
+     "field": "|Email",
+     "filled": false,
+     "from": "",
+     "kept": true,
+     "label": "Email",
+     "method": "",
+     "root": "",
+     "value": "sam@example.test"
+    },
+    {
+     "field": "|Phone",
+     "filled": false,
+     "from": "",
+     "kept": true,
+     "label": "Phone",
+     "method": "",
+     "root": "",
+     "value": "5550100200"
+    },
+    {
+     "field": "location-input|Current location",
+     "filled": false,
+     "from": "",
+     "kept": true,
+     "label": "Current location",
+     "method": "",
+     "root": "",
+     "value": "Boston, MA, USA"
+    },
+    {
+     "field": "|Current company",
+     "filled": false,
+     "from": "",
+     "kept": true,
+     "label": "Current company",
+     "method": "",
+     "root": "",
+     "value": "Initech"
+    },
+    {
+     "field": "|LinkedIn URL",
+     "filled": false,
+     "from": "",
+     "kept": true,
+     "label": "LinkedIn URL",
+     "method": "",
+     "root": "",
+     "value": "https://linkedin.example.test/sam"
+    },
+    {
+     "field": "|GitHub URL",
+     "filled": false,
+     "from": "",
+     "kept": true,
+     "label": "GitHub URL",
+     "method": "",
+     "root": "",
+     "value": "https://github.example.test/sam"
+    },
+    {
+     "field": "|How did you find out about us?",
+     "filled": false,
+     "from": "",
+     "kept": true,
+     "label": "How did you find out about us?",
+     "method": "",
+     "root": "",
+     "value": "Job board"
+    },
+    {
+     "field": "|Gender",
+     "filled": false,
+     "from": "",
+     "kept": true,
+     "label": "Gender",
+     "method": "",
+     "root": "",
+     "value": "Male"
+    },
+    {
+     "field": "|Veteran status",
+     "filled": false,
+     "from": "",
+     "kept": true,
+     "label": "Veteran status",
+     "method": "",
+     "root": "",
+     "value": "I am not a veteran"
+    },
+    {
+     "field": "|Are you willing to relocate?",
+     "filled": false,
+     "from": "",
+     "kept": true,
+     "label": "Are you willing to relocate?",
+     "method": "",
+     "root": "",
+     "value": "Yes"
+    }
+   ],
+   "key": "https://jobs.lever.co/acme/11111111-2222-3333-4444-555555555555?",
+   "submitted": false
+  },
+  {
+   "answers": [],
+   "key": "https://jobs.lever.co/acme/11111111-2222-3333-4444-555555555555?",
+   "submitted": true
+  }
+ ]
+}

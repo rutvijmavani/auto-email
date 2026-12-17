@@ -1,0 +1,69 @@
+"""Page shapes the fill did not understand: kept once, emailed once, never with answers.  Run by checks/run.py."""
+import os
+import sys
+import tempfile
+import threading
+import unittest
+
+import data_guard  # noqa: F401  (first: checks never see the real answers)
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from unknowns import Unknowns, email_text  # noqa: E402
+
+BODY = {"host": "Jobs.Example.com", "path": "/job/1/apply", "what": "school: no Add", "labels": ["Degree", "School"]}
+
+
+class Recording(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.path = os.path.join(self.dir.name, "unknowns.jsonl")
+        self.sent = []
+        self.done = threading.Event()
+        self.store = Unknowns(self.notify, self.path)
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def notify(self, subject, text):
+        self.sent.append((subject, text))
+        self.done.set()
+
+    def test_new_shape_is_kept_and_emailed(self):
+        self.assertTrue(self.store.record(BODY))
+        self.assertTrue(self.done.wait(5))
+        self.assertIn("jobs.example.com", self.sent[0][0])
+        self.assertIn("Degree, School", self.sent[0][1])
+
+    def test_same_shape_on_another_job_page_is_not_repeated(self):
+        self.store.record(BODY)
+        self.assertFalse(self.store.record({**BODY, "path": "/job/2/apply", "labels": ["School", "Degree"]}))
+
+    def test_remembered_after_restart(self):
+        self.store.record(BODY)
+        self.assertFalse(Unknowns(self.notify, self.path).record(BODY))
+
+    def test_another_shape_is_new(self):
+        self.store.record(BODY)
+        self.assertTrue(self.store.record({**BODY, "labels": ["Employer"]}))
+
+    def test_structure_and_problems_are_kept_and_in_the_email(self):
+        body = {**BODY, "problems": [{"label": "Degree", "problem": 'no option like ""'}],
+                "structure": {"url": "https://x/y", "boxes": [{"tag": "input", "type": "text", "label": "School", "required": True,
+                                                              "parents": "div<form"}],
+                              "buttons": [{"tag": "button", "text": "ADD EDUCATION", "parents": "div"}]}}
+        self.store.record(body)
+        self.assertTrue(self.done.wait(5))
+        text = self.sent[0][1]
+        for part in ("Degree: no option like", "School [input/text] required", "ADD EDUCATION"):
+            self.assertIn(part, text)
+        with open(self.path, encoding="utf-8") as f:
+            self.assertIn("ADD EDUCATION", f.read())
+
+    def test_a_huge_structure_is_not_kept_whole(self):
+        self.store.record({**BODY, "structure": {"url": "u", "boxes": [{"label": "x" * 100}] * 2000}})
+        with open(self.path, encoding="utf-8") as f:
+            self.assertIn("too large", f.read())
+
+
+if __name__ == "__main__":
+    unittest.main()
