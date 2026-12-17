@@ -1,0 +1,46 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Job Application at Acme</title></head>
+<body>
+<!-- Oracle Cloud's work and school entries: a section's "ADD ..." button opens a pop-up with its own
+     boxes and "SAVE"; SAVE closes it and the entry shows as a tile. One school is already listed. -->
+<div id="form">
+  <div class="input-row"><label for="firstName-1">First Name</label><input id="firstName-1" name="firstName" type="text"></div>
+  <div><label for="attachment-upload-2">Upload Resume</label><input id="attachment-upload-2" name="attachment-upload" type="file"></div>
+  <section><h2>Education</h2>
+    <div class="tile">Boston University<br>BS</div>
+    <button type="button" class="add" data-kind="school">ADD EDUCATION</button></section>
+  <section><h2>Work Experience</h2>
+    <button type="button" class="add" data-kind="work">ADD WORK EXPERIENCE</button></section>
+  <div id="tiles"></div>
+  <button type="button" id="next">Next</button>
+</div>
+<script>
+const FORMS = {
+  school: [['School', 'educationalEstablishment'], ['Degree', 'contentItemId'], ['Area of Study', 'areaOfStudy'],
+    ['End Date Month', 'endDate'], ['End Date Year', 'endDate']],
+  work: [['Employer Name', 'employerName'], ['Job Title', 'jobTitle'], ['Start Date Month', 'startDate'],
+    ['Start Date Year', 'startDate'], ['Employer City', 'employerCity']],
+};
+document.querySelectorAll('.add').forEach((button) => button.addEventListener('click', () => {
+  if (document.querySelector('[role=dialog]')) return;
+  const kind = button.dataset.kind;
+  const dialog = document.createElement('div');
+  dialog.setAttribute('role', 'dialog');
+  dialog.setAttribute('aria-modal', 'true');
+  dialog.innerHTML = FORMS[kind].map(([label, name], i) =>
+    `<div class="input-row"><label for="${kind}-${i}">${label}</label><input id="${kind}-${i}" name="${name}" type="text"></div>`).join('')
+    + '<button type="button" class="cancel">CANCEL</button><button type="button" class="save-btn">SAVE</button>';
+  dialog.querySelector('.cancel').addEventListener('click', () => dialog.remove());
+  dialog.querySelector('.save-btn').addEventListener('click', () => {
+    const first = dialog.querySelector('input').value;
+    if (!first) return; // the page refuses an entry with nothing in its first box
+    const tile = document.createElement('div');
+    tile.className = 'tile';
+    tile.textContent = [...dialog.querySelectorAll('input')].map((box) => box.value).join(' / ');
+    document.querySelector('#tiles').append(tile);
+    setTimeout(() => dialog.remove(), 100);
+  });
+  document.body.append(dialog);
+}));
+</script>
+</body></html>

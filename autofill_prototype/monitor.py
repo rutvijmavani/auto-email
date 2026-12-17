@@ -1,0 +1,97 @@
+"""The wording monitor (design 4.3, 11.7): the rules only.
+
+It counts, for each user and question wording, how often a prefilled answer was kept and how
+often it was changed. When most of the users who saw a wording disagree with it, the wording's
+link to its answer is suspended (it stops filling) until the admin decides. The rows themselves
+are kept by the storage (tables.py for files, pg_storage.py for Postgres).
+"""
+import monitor_settings as settings
+
+
+def zero_row(user, wording):
+    return {"user": user, "wording": wording, "appearances": 0, "changes": 0,
+            "last_from": "", "last_to": "", "last_method": ""}
+
+
+def add_event(row, event):
+    """One prefilled answer on a submitted application. Only a change replaces the last example."""
+    row["appearances"] += 1
+    if event["changed"]:
+        row["changes"] += 1
+        row["last_from"], row["last_to"], row["last_method"] = event["from"], event["to"], event["method"]
+
+
+def events_for(form_wording, writer, changed, was, now, method):
+    """A prefilled answer counts for the wording on the form and for the wording that wrote the value it was
+    filled with (4.3: either could be the wrong link). Same wording, or no writer on record: one event."""
+    event = {"wording": form_wording, "changed": changed, "from": was, "to": now, "method": method}
+    return [event] + ([{**event, "wording": writer}] if writer and writer != form_wording else [])
+
+
+def counted(row):
+    return row["appearances"] >= settings.MIN_APPEARANCES
+
+
+def disagrees(row):
+    return counted(row) and row["changes"] / row["appearances"] > settings.CHANGE_LIMIT
+
+
+def tripped(rows):
+    """The rows of one wording, one per user."""
+    eligible = [r for r in rows if counted(r)]
+    bad = [r for r in eligible if disagrees(r)]
+    return len(bad) >= settings.MIN_USERS and len(bad) / len(eligible) > settings.MAJORITY
+
+
+def by_wording(rows):
+    grouped = {}
+    for r in rows:
+        grouped.setdefault(r["wording"], []).append(r)
+    return grouped
+
+
+def one_per_wording(events):
+    """A wording is counted once per application; if any of its boxes was changed, it counts as changed."""
+    merged = {}
+    for e in events:
+        if e["wording"] not in merged or (e["changed"] and not merged[e["wording"]]["changed"]):
+            merged[e["wording"]] = e
+    return list(merged.values())
+
+
+def record(store, events):
+    """Count the events, then suspend every wording that now trips. Returns the wordings suspended."""
+    events = one_per_wording(events)
+    if not events:
+        return []
+    store.storage.count_monitor(events)
+    grouped = by_wording(store.storage.read_monitor())
+    out = []
+    for wording in dict.fromkeys(e["wording"] for e in events):
+        if store.can_suspend(wording) and tripped(grouped.get(wording, [])):
+            store.suspend(wording)
+            out.append(wording)
+    return out
+
+
+def decide(store, wording, verdict):
+    """The admin's answer. Same: the link is restored. Different: the wording gets its own,
+    blank answer. Either way its counts start again from zero."""
+    note = "link restored"
+    if verdict == "different":
+        note = store.give_own_root(wording)
+    store.restore(wording)
+    store.storage.reset_monitor(wording)
+    return note
+
+
+def train_not_same(store, wording):
+    """The pair Quora matched for this wording is trained as "not same" at the next night run."""
+    saved = store.picked_saved(wording)
+    pairs = [r for r in store.storage.read_pairs() if r["new"] == wording and r["saved"] in saved]
+    for r in pairs:
+        r["admin"], r["learned"] = "different", ""
+    if pairs:
+        store.storage.save_pair_columns(pairs, "admin")
+        store.storage.save_pair_columns(pairs, "learned")
+    return saved

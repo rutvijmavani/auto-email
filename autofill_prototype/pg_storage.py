@@ -1,0 +1,245 @@
+"""The saved data kept in Postgres instead of files: same methods as tables.FileStorage.
+
+  autofill_profile   one JSON profile per user       (what profile.json holds)
+  autofill_wording   every question wording and its root   (what learned.csv holds)
+  autofill_training  every comparison Quora made    (what pairs.csv holds)
+
+The rules about answers (value, join, split, ...) stay in tables.Store; it is given this class
+in place of the files:  tables.Store(PostgresStorage(user_id)).
+
+Like the files it replaces, a write only adds or updates rows; it never deletes one.
+"""
+import json
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+
+from db.connection import get_conn  # noqa: E402
+
+PAIR_COLS = ["new", "saved", "score_new_first", "score_saved_first", "quora", "model", "picked", "gemma", "admin",
+             "learned"]
+
+
+def _score(text):
+    return float(text) if text not in (None, "") else None
+
+
+def _vector_text(vector):
+    """pgvector reads a vector written as [0.1,0.2,...]."""
+    return "[" + ",".join(repr(float(x)) for x in vector) + "]"
+
+
+def _shown(number):
+    return "" if number is None else "%.3f" % number
+
+
+class PostgresStorage:
+    def __init__(self, user_id):
+        self.user_id = user_id
+
+    # ------------------------------------------------------------------ profile
+    # The column holds the layout of 11.4: {"7": {"value": "No", "previous": "Yes", "written_by": 58}, "jobs": [...]}.
+    # Store works with the plain answers and the origins ({root: {"previous", "written_by": wording text}}).
+    def _read_column(self):
+        with get_conn() as conn:
+            row = conn.execute("SELECT profile FROM autofill_profile WHERE user_id = %s", (self.user_id,)).fetchone()
+        return row["profile"] if row else {}
+
+    def read_profile(self):
+        return {k: (v.get("value", "") if isinstance(v, dict) else v) for k, v in self._read_column().items()}
+
+    def read_origins(self):
+        with get_conn() as conn:
+            texts = {r["wording_id"]: r["text"] for r in conn.execute("SELECT wording_id, text FROM autofill_wording")}
+        origins = {}
+        for root, v in self._read_column().items():
+            if isinstance(v, dict) and v.get("written_by") in texts:
+                origins[root] = {"written_by": texts[v["written_by"]], **({"previous": v["previous"]} if v.get("previous") else {})}
+        return origins
+
+    def write_profile(self, profile, origins=None):
+        """The version goes up only when the profile really changed (11.4)."""
+        origins = origins or {}
+        with get_conn() as conn:
+            ids = {r["text"]: r["wording_id"] for r in conn.execute("SELECT text, wording_id FROM autofill_wording")}
+        column = {}
+        for root, value in profile.items():
+            if isinstance(value, (list, dict)):
+                column[root] = value
+                continue
+            slot = {"value": value}
+            origin = origins.get(root, {})
+            if origin.get("previous"):
+                slot["previous"] = origin["previous"]
+            if origin.get("written_by") in ids:
+                slot["written_by"] = ids[origin["written_by"]]
+            column[root] = slot
+        text = json.dumps(column, ensure_ascii=False)
+        with get_conn() as conn:
+            conn.execute(
+                """INSERT INTO autofill_profile (user_id, profile, version) VALUES (%s, %s::jsonb, 1)
+                   ON CONFLICT (user_id) DO UPDATE
+                   SET profile = EXCLUDED.profile, version = autofill_profile.version + 1
+                   WHERE autofill_profile.profile IS DISTINCT FROM EXCLUDED.profile""",
+                (self.user_id, text))
+
+    # ------------------------------------------------------------------ wordings
+    def read_learned(self):
+        with get_conn() as conn:
+            rows = conn.execute("SELECT text, root_id, suspended FROM autofill_wording ORDER BY wording_id").fetchall()
+        return [{"wording": r["text"], "root": r["root_id"], "suspended": "yes" if r["suspended"] else ""}
+                for r in rows]
+
+    def write_learned(self, rows):
+        """New wordings are added without a new mapping version. A wording whose root changed gets the
+        next version, and the version goes up once, in the same transaction (11.2)."""
+        with get_conn() as conn:
+            current = {r["text"]: r["root_id"] for r in
+                       conn.execute("SELECT text, root_id FROM autofill_wording").fetchall()}
+            added = [(r["wording"], r["root"]) for r in rows if r["wording"] not in current]
+            moved = [r for r in rows if r["wording"] in current and current[r["wording"]] != r["root"]]
+            if added:
+                conn.executemany("INSERT INTO autofill_wording (text, root_id) VALUES (%s, %s)", added)
+            if moved:
+                version = conn.execute(
+                    "UPDATE autofill_mapping_version SET version = version + 1 WHERE id = 1 RETURNING version"
+                ).fetchone()["version"]
+                conn.executemany("UPDATE autofill_wording SET root_id = %s, changed_version = %s WHERE text = %s",
+                                 [(r["root"], version, r["wording"]) for r in moved])
+
+    def set_suspended(self, wording, suspended):
+        """Stopping or restoring a link changes what fills, so it counts as a change of the mapping (11.2)."""
+        with get_conn() as conn:
+            version = conn.execute(
+                "UPDATE autofill_mapping_version SET version = version + 1 WHERE id = 1 RETURNING version"
+            ).fetchone()["version"]
+            conn.execute("UPDATE autofill_wording SET suspended = %s, changed_version = %s WHERE text = %s",
+                         (bool(suspended), version, wording))
+            conn.execute(
+                """UPDATE autofill_link SET status = %s
+                   WHERE new_wording_id = (SELECT wording_id FROM autofill_wording WHERE text = %s)""",
+                ("suspended" if suspended else "in use", wording))
+
+    # ------------------------------------------------------------------ links (11.3)
+    def add_link(self, new, saved):
+        """Two questions were joined: the link says who was joined to whom, so a wrong join can be undone."""
+        with get_conn() as conn:
+            conn.execute(
+                """INSERT INTO autofill_link (new_wording_id, saved_wording_id)
+                   SELECT n.wording_id, s.wording_id FROM autofill_wording n, autofill_wording s
+                   WHERE n.text = %s AND s.text = %s AND n.wording_id <> s.wording_id
+                   ON CONFLICT DO NOTHING""", (new, saved))
+
+    def remove_links(self, wording):
+        """The wording left its group: the admin answered "Different", so its links are deleted (11.3)."""
+        with get_conn() as conn:
+            conn.execute(
+                """DELETE FROM autofill_link
+                   WHERE new_wording_id = (SELECT wording_id FROM autofill_wording WHERE text = %s)
+                      OR saved_wording_id = (SELECT wording_id FROM autofill_wording WHERE text = %s)""",
+                (wording, wording))
+
+    # ------------------------------------------------------------------ vectors (pgvector, 4.2)
+    def has_vectors(self):
+        """True when pgvector is installed and the embedding column exists (db/schema_autofill.py)."""
+        with get_conn() as conn:
+            return conn.execute(
+                """SELECT 1 FROM information_schema.columns
+                   WHERE table_name = 'autofill_wording' AND column_name = 'embedding'""").fetchone() is not None
+
+    def wordings_without_vector(self):
+        with get_conn() as conn:
+            return [r["text"] for r in conn.execute(
+                "SELECT text FROM autofill_wording WHERE embedding IS NULL ORDER BY wording_id").fetchall()]
+
+    def save_vectors(self, vectors):
+        """vectors: {wording: list of numbers}. A vector is not a change of the mapping: no version bump."""
+        with get_conn() as conn:
+            conn.executemany("UPDATE autofill_wording SET embedding = %s::vector WHERE text = %s",
+                             [(_vector_text(v), text) for text, v in vectors.items()])
+
+    def nearest(self, vector, limit, exclude):
+        """The `limit` wordings closest to `vector` (cosine), best first, never the wording `exclude`."""
+        with get_conn() as conn:
+            rows = conn.execute(
+                """SELECT text FROM autofill_wording
+                   WHERE embedding IS NOT NULL AND lower(text) <> lower(%s)
+                   ORDER BY embedding <=> %s::vector LIMIT %s""",
+                (exclude, _vector_text(vector), limit)).fetchall()
+        return [r["text"] for r in rows]
+
+    # ------------------------------------------------------------------ wording monitor (11.7)
+    def count_monitor(self, events):
+        """Adds this user's events. Only a change replaces the example (last_from, last_to, last_method)."""
+        with get_conn() as conn:
+            conn.executemany(
+                """INSERT INTO autofill_wording_monitor AS m
+                       (user_id, wording_id, appearances, changes, last_from, last_to, last_method)
+                   SELECT %s, wording_id, 1, %s, %s, %s, %s FROM autofill_wording WHERE text = %s
+                   ON CONFLICT (user_id, wording_id) DO UPDATE SET
+                       appearances = m.appearances + 1,
+                       changes     = m.changes + EXCLUDED.changes,
+                       last_from   = COALESCE(EXCLUDED.last_from, m.last_from),
+                       last_to     = COALESCE(EXCLUDED.last_to, m.last_to),
+                       last_method = COALESCE(EXCLUDED.last_method, m.last_method)""",
+                [(self.user_id, 1 if e["changed"] else 0, e["from"] if e["changed"] else None,
+                  e["to"] if e["changed"] else None, (e["method"] or None) if e["changed"] else None,
+                  e["wording"]) for e in events])
+
+    def read_monitor(self):
+        """Every user's rows: a wording trips on all users together."""
+        with get_conn() as conn:
+            rows = conn.execute(
+                """SELECT m.user_id, w.text, m.appearances, m.changes, m.last_from, m.last_to, m.last_method
+                   FROM autofill_wording_monitor m JOIN autofill_wording w ON w.wording_id = m.wording_id""").fetchall()
+        return [{"user": r["user_id"], "wording": r["text"], "appearances": r["appearances"],
+                 "changes": r["changes"], "last_from": r["last_from"] or "", "last_to": r["last_to"] or "",
+                 "last_method": r["last_method"] or ""} for r in rows]
+
+    def reset_monitor(self, wording):
+        with get_conn() as conn:
+            conn.execute("""DELETE FROM autofill_wording_monitor
+                            WHERE wording_id = (SELECT wording_id FROM autofill_wording WHERE text = %s)""",
+                         (wording,))
+
+    # ------------------------------------------------------------------ pairs
+    def save_pair_columns(self, changed, column):
+        """Rows come from read_pairs, so each has every column: write_pairs updates them whole."""
+        self.write_pairs(changed)
+
+    def read_pairs(self):
+        with get_conn() as conn:
+            rows = conn.execute(
+                """SELECT n.text AS new, s.text AS saved, t.score_new_first, t.score_saved_first,
+                          t.quora_verdict, t.quora_model, t.picked, t.gemma_label, t.admin_label, t.learned
+                   FROM autofill_training t
+                   JOIN autofill_wording n ON n.wording_id = t.new_wording_id
+                   JOIN autofill_wording s ON s.wording_id = t.saved_wording_id
+                   ORDER BY t.created_at, n.wording_id, s.wording_id""").fetchall()
+        return [{"new": r["new"], "saved": r["saved"], "score_new_first": _shown(r["score_new_first"]),
+                 "score_saved_first": _shown(r["score_saved_first"]), "quora": r["quora_verdict"] or "",
+                 "model": r["quora_model"] or "", "picked": "yes" if r["picked"] else "",
+                 "gemma": r["gemma_label"] or "", "admin": r["admin_label"] or "", "learned": r["learned"] or ""}
+                for r in rows]
+
+    def write_pairs(self, rows):
+        with get_conn() as conn:
+            ids = {r["text"]: r["wording_id"] for r in
+                   conn.execute("SELECT text, wording_id FROM autofill_wording").fetchall()}
+            unknown = sorted({t for r in rows for t in (r["new"], r["saved"]) if t not in ids})
+            if unknown:
+                raise ValueError("pairs name wordings that are not saved yet: %s" % unknown[:3])
+            conn.executemany(
+                """INSERT INTO autofill_training
+                       (new_wording_id, saved_wording_id, quora_verdict, score_new_first, score_saved_first,
+                        quora_model, picked, gemma_label, admin_label, learned)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                   ON CONFLICT (new_wording_id, saved_wording_id) DO UPDATE SET
+                       quora_verdict = EXCLUDED.quora_verdict, score_new_first = EXCLUDED.score_new_first,
+                       score_saved_first = EXCLUDED.score_saved_first, quora_model = EXCLUDED.quora_model,
+                       picked = EXCLUDED.picked, gemma_label = EXCLUDED.gemma_label,
+                       admin_label = EXCLUDED.admin_label, learned = EXCLUDED.learned""",
+                [(ids[r["new"]], ids[r["saved"]], r.get("quora") or None, _score(r.get("score_new_first")),
+                  _score(r.get("score_saved_first")), r.get("model") or None, r.get("picked") == "yes",
+                  r.get("gemma") or None, r.get("admin") or None, r.get("learned") or None) for r in rows])

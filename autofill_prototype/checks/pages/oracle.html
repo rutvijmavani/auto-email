@@ -1,0 +1,104 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Job Application at Acme</title></head>
+<body>
+<!-- Oracle Cloud's boxes as seen on a real page: a "cx-select" list is a text box with a grid of
+     cells beside it; the street address box suggests but accepts what was typed; Yes/No are
+     buttons with role="radio". -->
+<div id="form">
+  <div class="input-row"><label for="firstName-1">First Name</label><input id="firstName-1" name="firstName" type="text"></div>
+  <div class="input-row"><label for="country-1">Country</label>
+    <div class="cx-select-container" data-options="Canada|United States"><input id="country-1" name="country" type="text" role="combobox" aria-controls="country-1-listbox" aria-expanded="false" class="cx-select-input"><button type="button" id="country-1-toggle-button" tabindex="-1" class="icon-dropdown-arrow"></button></div></div>
+  <div class="input-row"><label for="addressLine1-1">Address Line 1</label>
+    <div class="cx-select-container" data-options="1 Main Street, Boston|1 Main Street, Austin" data-suggest><input id="addressLine1-1" name="addressLine1" type="text" role="combobox" aria-controls="addressLine1-1-listbox" aria-expanded="false" class="cx-select-input cx-select-input--auto-suggest"></div></div>
+  <div class="input-row"><label for="region2-1">State</label>
+    <div class="cx-select-container" data-options="New Jersey|New York" data-search><input id="region2-1" name="region2" type="text" role="combobox" aria-controls="region2-1-listbox" aria-expanded="false" class="cx-select-input"><button type="button" id="region2-1-toggle-button" tabindex="-1" class="icon-dropdown-arrow"></button></div></div>
+  <div class="input-row"><label for="gender-1">Gender</label>
+    <div class="cx-select-container" data-options="Female|Male"><input id="gender-1" name="gender" type="text" role="combobox" aria-controls="gender-1-listbox" aria-expanded="false" class="cx-select-input"><button type="button" id="gender-1-toggle-button" tabindex="-1" class="icon-dropdown-arrow"></button></div></div>
+  <div class="question"><div role="radiogroup" aria-label="Are you 18 years old or older?">
+    <button type="button" role="radio" aria-checked="false" class="cx-select-pill-section">Yes</button>
+    <button type="button" role="radio" aria-checked="false" class="cx-select-pill-section">No</button></div></div>
+  <div class="question"><span>Are you legally authorized to work here?</span><div class="pills"><span class="spacer"></span>
+    <button type="button" role="radio" aria-checked="false" class="cx-select-pill-section">Yes</button>
+    <button type="button" role="radio" aria-checked="false" class="cx-select-pill-section">No</button></div></div>
+  <div class="input-row"><label for="preferredLocations-1">Preferred Location</label>
+    <div class="cx-multi-select-container" data-options="Boston|Austin|Denver"><input id="preferredLocations-1" type="text" role="combobox" aria-haspopup="listbox" aria-controls="preferredLocations-1-listbox" aria-expanded="false" class="cx-multi-select-input"><button type="button" id="preferredLocations-1-toggle-button" tabindex="-1" class="icon-dropdown-arrow"></button></div></div>
+  <div><label for="attachment-upload-2">Upload Resume</label><input id="attachment-upload-2" name="attachment-upload" type="file" class="file-form-element__input upload-button"></div>
+  <button type="button" id="submit">Submit</button>
+</div>
+<script>
+// Each list opens on a click of its box or its arrow; a "data-search" list shows cells only for the
+// typed text; a "data-suggest" box suggests but keeps what was typed.
+document.querySelectorAll('.cx-select-container').forEach((holder) => {
+  const input = holder.querySelector('input');
+  const options = holder.dataset.options.split('|');
+  const close = () => { holder.querySelector('.cx-select__options')?.remove(); input.setAttribute('aria-expanded', 'false'); };
+  const show = () => {
+    holder.querySelector('.cx-select__options')?.remove();
+    const typed = input.value.toLowerCase();
+    let shown = options.filter((o) => o.toLowerCase().includes(typed));
+    if (holder.hasAttribute('data-search') && !typed) shown = [];
+    if (holder.hasAttribute('data-suggest')) shown = options;
+    const box = document.createElement('div');
+    box.className = 'cx-select__options';
+    const grid = document.createElement('div');
+    grid.setAttribute('role', 'grid');
+    grid.id = `${input.id}-listbox`;
+    shown.forEach((text) => {
+      const cell = document.createElement('div');
+      cell.setAttribute('role', 'gridcell');
+      cell.className = 'cx-select__list-item';
+      cell.innerHTML = `<span class="highlight"></span><span>${text}</span>`;
+      cell.addEventListener('click', () => { input.value = text; close(); });
+      grid.append(cell);
+    });
+    box.append(grid);
+    holder.append(box);
+    input.setAttribute('aria-expanded', 'true');
+  };
+  input.addEventListener('click', show);
+  input.addEventListener('input', () => { if (input.getAttribute('aria-expanded') === 'true') show(); });
+  holder.querySelector('button')?.addEventListener('click', () => (input.getAttribute('aria-expanded') === 'true' ? close() : show()));
+  // an open list that is not chosen from leaves the box empty, as the real one does
+  input.addEventListener('blur', () => setTimeout(() => {
+    if (!holder.hasAttribute('data-suggest') && !options.includes(input.value)) input.value = '';
+    close();
+  }, 50));
+});
+// A pick-several list: the options are li[role=option] that stay in the list, marked aria-selected.
+document.querySelectorAll('.cx-multi-select-container').forEach((holder) => {
+  const input = holder.querySelector('input');
+  const open = () => {
+    if (holder.querySelector('ul')) return;
+    const list = document.createElement('ul');
+    list.setAttribute('role', 'listbox');
+    list.setAttribute('aria-multiselectable', 'true');
+    list.id = `${input.id}-listbox`;
+    holder.dataset.options.split('|').forEach((text) => {
+      const item = document.createElement('li');
+      item.setAttribute('role', 'option');
+      item.setAttribute('aria-selected', String((holder.dataset.picked || '').split('|').includes(text)));
+      item.setAttribute('aria-label', text);
+      item.innerHTML = `<span class="cx-multi-select__list-item--content">${text}</span>`;
+      item.addEventListener('click', () => {
+        const now = new Set((holder.dataset.picked || '').split('|').filter(Boolean));
+        if (now.has(text)) now.delete(text); else now.add(text);
+        holder.dataset.picked = [...now].join('|');
+        item.setAttribute('aria-selected', String(now.has(text)));
+      });
+      list.append(item);
+    });
+    holder.append(list);
+    input.setAttribute('aria-expanded', 'true');
+  };
+  const close = () => { holder.querySelector('ul')?.remove(); input.setAttribute('aria-expanded', 'false'); };
+  input.addEventListener('click', open);
+  holder.querySelector('button').addEventListener('click', () => (holder.querySelector('ul') ? close() : open()));
+  input.addEventListener('keydown', (event) => { if (event.key === 'Escape') close(); });
+  input.addEventListener('blur', () => setTimeout(close, 50));
+});
+document.querySelectorAll('[role="radiogroup"], .pills').forEach((group) => group.addEventListener('click', (event) => {
+  const clicked = event.target.closest('button');
+  if (clicked) group.querySelectorAll('button').forEach((b) => b.setAttribute('aria-checked', String(b === clicked)));
+}));
+</script>
+</body></html>

@@ -1,0 +1,160 @@
+{
+ "asked": [
+  "Full Name",
+  "Notice period",
+  "Are you willing to relocate?",
+  "Referral code",
+  "Which shifts can you work?",
+  "Do you hold a driving licence?",
+  "Are you over 18?"
+ ],
+ "boxes": {
+  "adult_no": false,
+  "adult_yes": true,
+  "alert": "",
+  "cover": "",
+  "cv": "resume.pdf",
+  "day": false,
+  "gone": "",
+  "licence_no": false,
+  "licence_yes": false,
+  "name": "Sam Rivera",
+  "night": false,
+  "notice": "-- Select --",
+  "q": "",
+  "relocate": "Yes, anywhere",
+  "wiped": ""
+ },
+ "choose": [
+  {
+   "label": "Notice period",
+   "options": [
+    "None",
+    "2 weeks",
+    "Not applicable"
+   ],
+   "value": "No"
+  }
+ ],
+ "company": [
+  ""
+ ],
+ "fill_log": [
+  {
+   "filled": 3,
+   "filled_required": 1,
+   "left_blank": 4,
+   "required_questions": 1,
+   "total_questions": 7,
+   "watched_boxes": 2
+  }
+ ],
+ "fill_log_sent_on_click": [
+  false,
+  false
+ ],
+ "page_errors": [],
+ "panel": [
+  "Filled 3: Resume, Full Name, Are you willing to relocate?",
+  "Left for you 4:",
+  "- Notice period: your answer \"No\" was not found in the choices",
+  "- Referral code: the page cleared it after filling",
+  "- Which shifts can you work?: no saved answer matched this question",
+  "- Do you hold a driving licence?: no saved answer matched this question"
+ ],
+ "saved_on_click": [
+  {
+   "answers": [
+    {
+     "field": "name|Full Name",
+     "filled": false,
+     "from": "",
+     "kept": true,
+     "label": "Full Name",
+     "method": "",
+     "root": "",
+     "value": "Sam Rivera"
+    },
+    {
+     "field": "relocate|Are you willing to relocate?",
+     "filled": false,
+     "from": "",
+     "kept": true,
+     "label": "Are you willing to relocate?",
+     "method": "",
+     "root": "",
+     "value": "Yes, anywhere"
+    },
+    {
+     "field": "|Are you over 18?",
+     "filled": false,
+     "from": "",
+     "kept": false,
+     "label": "Are you over 18?",
+     "method": "",
+     "root": "",
+     "value": "Yes"
+    }
+   ],
+   "key": "https://careers.acme.example.test?",
+   "submitted": false
+  },
+  {
+   "answers": [
+    {
+     "field": "name|Full Name",
+     "filled": false,
+     "from": "",
+     "kept": true,
+     "label": "Full Name",
+     "method": "",
+     "root": "",
+     "value": "Sam Rivera"
+    },
+    {
+     "field": "relocate|Are you willing to relocate?",
+     "filled": false,
+     "from": "",
+     "kept": true,
+     "label": "Are you willing to relocate?",
+     "method": "",
+     "root": "",
+     "value": "Yes, anywhere"
+    },
+    {
+     "field": "|Are you over 18?",
+     "filled": false,
+     "from": "",
+     "kept": false,
+     "label": "Are you over 18?",
+     "method": "",
+     "root": "",
+     "value": "Yes"
+    }
+   ],
+   "key": "https://careers.acme.example.test?",
+   "submitted": false
+  }
+ ],
+ "unknown_reports": [
+  {
+   "boxes": 12,
+   "buttons": 2,
+   "labels": [
+    "Notice period",
+    "Referral code"
+   ],
+   "problems": [
+    {
+     "label": "Notice period",
+     "problem": "your answer \"\" was not found in the choices"
+    },
+    {
+     "label": "Referral code",
+     "problem": "the page cleared it after filling"
+    }
+   ],
+   "what": "fill: 2 not understood"
+  }
+ ]
+}

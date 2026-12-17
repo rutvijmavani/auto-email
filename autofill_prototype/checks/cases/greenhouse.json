@@ -1,0 +1,31 @@
+{
+  "url": "https://job-boards.greenhouse.io/acme/jobs/123",
+  "answers": {
+    "First Name": "Sam",
+    "Last Name": "Rivera",
+    "Email": "sam@example.test",
+    "Phone": "5550100200",
+    "Preferred Name": "Samuel",
+    "LinkedIn Profile": {"value": "https://linkedin.example.test/sam", "how": "matched: LinkedIn URL (0.93)"},
+    "Are you legally authorized to work in the United States?": {"value": "Yes", "root": "work_auth"},
+    "Location (City)": "Boston",
+    "Which state do you live in?": {"value": "NJ", "root": "state"},
+    "I certify that my answers are true. Type your full name": "Sam Rivera"
+  },
+  "choices": {
+    "Which state do you live in?": {"option": "New Jersey", "method": "lookup"}
+  },
+  "history": {
+    "bad_dates": [],
+    "work": [
+      {"employer": "Initech", "title": "Engineer", "current": "yes", "start_year": "2024", "start_month": "6", "start_day": ""},
+      {"employer": "Globex", "title": "Intern", "start_year": "2022", "start_month": "6", "start_day": "",
+        "end_year": "2022", "end_month": "12", "end_day": ""}
+    ],
+    "school": [
+      {"school": "Hill Valley College", "degree": "MS", "major": "Computer Science", "end_year": "2027", "end_month": "5", "end_day": ""}
+    ]
+  },
+  "after": "#application > button[type=submit]",
+  "submits": true
+}

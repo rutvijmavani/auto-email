@@ -1,0 +1,158 @@
+{
+ "page_errors": [],
+ "reports": [
+  {
+   "fields": [
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "",
+     "label": "Resume/CV ✱ ATTACH RESUME/CV",
+     "options": [],
+     "required": false,
+     "type": "file",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "",
+     "label": "Full name✱",
+     "options": [],
+     "required": true,
+     "type": "text",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "",
+     "label": "Email✱",
+     "options": [],
+     "required": true,
+     "type": "email",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "",
+     "label": "Phone ✱",
+     "options": [],
+     "required": true,
+     "type": "text",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "",
+     "label": "Current location No location found. Try entering a different location",
+     "options": [],
+     "required": false,
+     "type": "text",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "",
+     "label": "Current company",
+     "options": [],
+     "required": false,
+     "type": "text",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "",
+     "label": "LinkedIn URL",
+     "options": [],
+     "required": false,
+     "type": "text",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "",
+     "label": "GitHub URL",
+     "options": [],
+     "required": false,
+     "type": "text",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "",
+     "label": "How did you find out about us?",
+     "options": [],
+     "required": false,
+     "type": "textarea",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "",
+     "label": "Yes",
+     "options": [],
+     "required": false,
+     "type": "radio",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "",
+     "label": "No",
+     "options": [],
+     "required": false,
+     "type": "radio",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": true,
+     "group": "",
+     "label": "Gender",
+     "options": [
+      "Select ...",
+      "Male",
+      "Female",
+      "Decline to self-identify"
+     ],
+     "required": false,
+     "type": "select",
+     "value": "Select ..."
+    },
+    {
+     "choices_note": "",
+     "filled": true,
+     "group": "",
+     "label": "Veteran status",
+     "options": [
+      "Select ...",
+      "I am a veteran",
+      "I am not a veteran",
+      "Decline to self-identify"
+     ],
+     "required": false,
+     "type": "select",
+     "value": "Select ..."
+    }
+   ],
+   "step": "",
+   "totals": {
+    "changed": 0,
+    "fields": 13,
+    "filled": 2,
+    "required_empty": 3,
+    "skipped_hidden": 0,
+    "unlabelled": 0
+   }
+  }
+ ]
+}

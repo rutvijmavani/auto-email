@@ -1,0 +1,38 @@
+{
+ "page_errors": [],
+ "reports": [
+  {
+   "fields": [
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "",
+     "label": "First Name",
+     "options": [],
+     "required": false,
+     "type": "text",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "",
+     "label": "Upload Resume",
+     "options": [],
+     "required": false,
+     "type": "file",
+     "value": ""
+    }
+   ],
+   "step": "Education",
+   "totals": {
+    "changed": 0,
+    "fields": 2,
+    "filled": 0,
+    "required_empty": 0,
+    "skipped_hidden": 0,
+    "unlabelled": 0
+   }
+  }
+ ]
+}

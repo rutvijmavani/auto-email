@@ -1,0 +1,71 @@
+{
+ "asked": [
+  "First Name"
+ ],
+ "boxes": {
+  "attachment-upload-2": "resume.pdf",
+  "firstName-1": "Sam"
+ },
+ "choose": [],
+ "company": [
+  "",
+  "Acme"
+ ],
+ "fill_log": [
+  {
+   "filled": 4,
+   "filled_required": 0,
+   "left_blank": 0,
+   "required_questions": 0,
+   "total_questions": 4,
+   "watched_boxes": 1
+  }
+ ],
+ "fill_log_sent_on_click": [
+  false,
+  false
+ ],
+ "page_errors": [],
+ "panel": [
+  "Filled 4: Resume, First Name, Job 1 (Initech), School 1 (Northeastern University)",
+  "CHECK Job 1 (Initech)",
+  "from your saved list",
+  "CHECK School 1 (Northeastern University)",
+  "from your saved list",
+  "Left for you 0:"
+ ],
+ "saved_on_click": [
+  {
+   "answers": [
+    {
+     "field": "firstName-1|First Name",
+     "filled": false,
+     "from": "",
+     "kept": true,
+     "label": "First Name",
+     "method": "",
+     "root": "",
+     "value": "Sam"
+    }
+   ],
+   "key": "https://fa-test.fa.ocs.oraclecloud.com/hcmUI/CandidateExperience/en/sites/Acme/job/1?",
+   "submitted": false
+  },
+  {
+   "answers": [
+    {
+     "field": "firstName-1|First Name",
+     "filled": false,
+     "from": "",
+     "kept": true,
+     "label": "First Name",
+     "method": "",
+     "root": "",
+     "value": "Sam"
+    }
+   ],
+   "key": "https://fa-test.fa.ocs.oraclecloud.com/hcmUI/CandidateExperience/en/sites/Acme/job/1?",
+   "submitted": false
+  }
+ ]
+}

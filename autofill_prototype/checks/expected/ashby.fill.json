@@ -1,0 +1,182 @@
+{
+ "asked": [
+  "Name",
+  "Email",
+  "Location",
+  "Are you authorized to work in the US?",
+  "Will you need sponsorship?",
+  "How did you hear about us?",
+  "Years of experience",
+  "How would you describe your background? (mark all that apply)"
+ ],
+ "boxes": {
+  "_systemfield_resume": "resume.pdf",
+  "ashby-application-form-input-autocomplete-5": "Boston, Massachusetts, United States",
+  "email": "sam@example.test",
+  "eth1": true,
+  "eth2": false,
+  "eth3": true,
+  "exp1": false,
+  "exp2": false,
+  "exp3": true,
+  "heard": true,
+  "name": "Sam Rivera",
+  "yesno-3": "Yes",
+  "yesno-4": ""
+ },
+ "choose": [],
+ "company": [
+  "Engineer"
+ ],
+ "fill_log": [
+  {
+   "filled": 8,
+   "filled_required": 3,
+   "left_blank": 1,
+   "required_questions": 3,
+   "total_questions": 9,
+   "watched_boxes": 7
+  }
+ ],
+ "fill_log_sent_on_click": [
+  false,
+  true
+ ],
+ "job_offered": [
+  {
+   "company": "Engineer",
+   "decision": {
+    "company": {
+     "candidates": [
+      {
+       "from_rule": "titleParts",
+       "model_count": null,
+       "name": "Engineer",
+       "rule_count": 2
+      }
+     ],
+     "decided_by": "rules",
+     "guess": "Engineer",
+     "model_version": ""
+    },
+    "title": {
+     "candidates": [
+      {
+       "name": "Engineer",
+       "rule_count": 1
+      }
+     ],
+     "guess": "Engineer",
+     "source": "votes"
+    }
+   },
+   "title": "Engineer",
+   "url": "https://jobs.ashbyhq.com/acme/11111111-2222-3333-4444-555555555555"
+  }
+ ],
+ "page_errors": [],
+ "panel": [
+  "Filled 8: Resume, Name, Email, Location, Are you authorized to work in the US?, How did you hear about us?, Years of experience, How would you describe your background? (mark all that apply)",
+  "Left for you 1:",
+  "- Will you need sponsorship?: your answer \"Only later\" was not found in the choices"
+ ],
+ "saved_on_click": [
+  {
+   "answers": [
+    {
+     "field": "name|Name",
+     "filled": false,
+     "from": "",
+     "kept": true,
+     "label": "Name",
+     "method": "",
+     "root": "",
+     "value": "Sam Rivera"
+    },
+    {
+     "field": "email|Email",
+     "filled": false,
+     "from": "",
+     "kept": true,
+     "label": "Email",
+     "method": "",
+     "root": "",
+     "value": "sam@example.test"
+    },
+    {
+     "field": "|Location",
+     "filled": false,
+     "from": "",
+     "kept": true,
+     "label": "Location",
+     "method": "",
+     "root": "",
+     "value": "Boston, Massachusetts, United States"
+    },
+    {
+     "field": "|Are you authorized to work in the US?",
+     "filled": true,
+     "from": "Yes",
+     "kept": true,
+     "label": "Are you authorized to work in the US?",
+     "method": "",
+     "root": "work_auth",
+     "value": "Yes"
+    },
+    {
+     "field": "|How did you hear about us?",
+     "filled": false,
+     "from": "",
+     "kept": true,
+     "label": "How did you hear about us?",
+     "method": "",
+     "root": "",
+     "value": "Job board"
+    },
+    {
+     "field": "|Years of experience",
+     "filled": false,
+     "from": "",
+     "kept": true,
+     "label": "Years of experience",
+     "method": "",
+     "root": "",
+     "value": "5-8"
+    },
+    {
+     "field": "|How would you describe your background? (mark all that apply)",
+     "filled": false,
+     "from": "",
+     "kept": true,
+     "label": "How would you describe your background? (mark all that apply)",
+     "method": "",
+     "root": "",
+     "value": "Asian; Hispanic"
+    }
+   ],
+   "key": "https://jobs.ashbyhq.com/acme/11111111-2222-3333-4444-555555555555?",
+   "submitted": false
+  },
+  {
+   "answers": [],
+   "key": "https://jobs.ashbyhq.com/acme/11111111-2222-3333-4444-555555555555?",
+   "submitted": true
+  }
+ ],
+ "unknown_reports": [
+  {
+   "boxes": 12,
+   "buttons": 5,
+   "labels": [
+    "Will you need sponsorship?"
+   ],
+   "problems": [
+    {
+     "label": "Will you need sponsorship?",
+     "problem": "your answer \"\" was not found in the choices"
+    }
+   ],
+   "what": "fill: 1 not understood"
+  }
+ ]
+}

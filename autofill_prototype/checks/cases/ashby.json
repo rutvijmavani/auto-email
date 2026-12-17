@@ -1,0 +1,22 @@
+{
+  "url": "https://jobs.ashbyhq.com/acme/11111111-2222-3333-4444-555555555555/application",
+  "answers": {
+    "Name": "Sam Rivera",
+    "Email": "sam@example.test",
+    "Are you authorized to work in the US?": {
+      "value": "Yes",
+      "root": "work_auth"
+    },
+    "Will you need sponsorship?": {
+      "value": "Only later",
+      "root": "sponsorship"
+    },
+    "Location": "Boston, Massachusetts",
+    "How did you hear about us?": "Job board",
+    "Years of experience": "5-8",
+    "How would you describe your background? (mark all that apply)": "Asian; Hispanic"
+  },
+  "after": "#submit",
+  "submits": true,
+  "sends_no_answers": true
+}

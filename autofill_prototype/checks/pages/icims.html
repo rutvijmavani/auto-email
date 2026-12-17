@@ -1,0 +1,133 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Apply | Acme Careers</title></head>
+<body>
+<form id="application">
+  <div class="iCIMS_TableRow"><label for="first">First Name *</label><input id="first" type="text" required></div>
+  <div class="iCIMS_TableRow"><label>Resume</label><input id="resume" type="file"></div>
+
+  <div class="iCIMS_TableRow" data-collection="PersonProfileFields.Phones">
+    <label for="1_PersonProfileFields.PhoneType">Type</label>
+    <input id="1_PersonProfileFields.PhoneType" type="text">
+    <label for="1_PersonProfileFields.PhoneNumber">Number</label>
+    <input id="1_PersonProfileFields.PhoneNumber" type="tel"></div>
+  <div class="iCIMS_TableRow" data-collection="PersonProfileFields.Phones">
+    <label for="2_PersonProfileFields.PhoneNumber">Number</label>
+    <input id="2_PersonProfileFields.PhoneNumber" type="tel"></div>
+
+  <!-- work entries: iCIMS names the collection by a number of its own; the labels say what it is.
+       The first already holds an employer, the second is empty. -->
+  <div class="iCIMS_TableRow" data-collection="rcf3211">
+    <label for="61_PersonProfileFields.rcf3212">Employer *</label>
+    <input id="61_PersonProfileFields.rcf3212" type="text" value="Globex" required>
+    <label for="61_PersonProfileFields.rcf3213">Title</label>
+    <input id="61_PersonProfileFields.rcf3213" type="text">
+    <span id="label_61_PersonProfileFields.rcf3214">Start Date</span>
+    <label for="61_PersonProfileFields.rcf3214_Month">Month</label>
+    <select id="61_PersonProfileFields.rcf3214_Month" class="month"></select>
+    <label for="61_PersonProfileFields.rcf3214_Date">Day</label>
+    <select id="61_PersonProfileFields.rcf3214_Date" class="day"></select>
+    <label for="61_PersonProfileFields.rcf3214_Year">Year</label>
+    <input id="61_PersonProfileFields.rcf3214_Year" type="text"></div>
+  <div class="iCIMS_TableRow" data-collection="rcf3211">
+    <label for="62_PersonProfileFields.rcf3212">Employer *</label>
+    <input id="62_PersonProfileFields.rcf3212" type="text" required>
+    <label for="62_PersonProfileFields.rcf3213">Title</label>
+    <input id="62_PersonProfileFields.rcf3213" type="text">
+    <span id="label_62_PersonProfileFields.rcf3214">Start Date</span>
+    <label for="62_PersonProfileFields.rcf3214_Month">Month</label>
+    <select id="62_PersonProfileFields.rcf3214_Month" class="month"></select>
+    <label for="62_PersonProfileFields.rcf3214_Date">Day</label>
+    <select id="62_PersonProfileFields.rcf3214_Date" class="day"></select>
+    <label for="62_PersonProfileFields.rcf3214_Year">Year</label>
+    <input id="62_PersonProfileFields.rcf3214_Year" type="text">
+    <span id="label_62_PersonProfileFields.rcf3215">End Date</span>
+    <label for="62_PersonProfileFields.rcf3215_Month">Month</label>
+    <select id="62_PersonProfileFields.rcf3215_Month" class="month"></select>
+    <label for="62_PersonProfileFields.rcf3215_Year">Year</label>
+    <input id="62_PersonProfileFields.rcf3215_Year" type="text">
+    <label for="62_PersonProfileFields.rcf3216">City</label>
+    <input id="62_PersonProfileFields.rcf3216" type="text">
+    <label for="62_PersonProfileFields.rcf3219">Description</label>
+    <textarea id="62_PersonProfileFields.rcf3219"></textarea></div>
+  <a id="add_work" href="#">+ Add Work Experience</a>
+
+  <div class="iCIMS_TableRow" data-collection="CandProfileFields.Education">
+    <label id="label_71_CandProfileFields.School" for="71_CandProfileFields.School">School *</label>
+    <select id="71_CandProfileFields.School" hidden></select>
+    <a id="71_CandProfileFields.School_icimsDropdown" class="dropdown-select" role="combobox" href="#" aria-expanded="false"
+      aria-required="true" data-options="Boston University|Northeastern University" data-search><span class="dropdown-text">— Make a Selection —</span></a>
+    <label id="label_71_CandProfileFields.Degree" for="71_CandProfileFields.Degree">Degree</label>
+    <select id="71_CandProfileFields.Degree" hidden></select>
+    <a id="71_CandProfileFields.Degree_icimsDropdown" class="dropdown-select" role="combobox" href="#" aria-expanded="false"
+      data-options="Bachelor's Degree|Master's Degree"><span class="dropdown-text">— Make a Selection —</span></a>
+    <label for="71_CandProfileFields.GPA">GPA</label>
+    <input id="71_CandProfileFields.GPA" type="text"></div>
+
+  <div class="iCIMS_TableRow">
+    <label id="label_source" for="source">How did you hear about us? *</label>
+    <select id="source" hidden><option>Friend</option></select>
+    <a id="source_icimsDropdown" class="dropdown-select" role="combobox" href="#" aria-expanded="false" aria-required="true"
+      data-options="Friend|Job board|LinkedIn"><span class="dropdown-text">— Make a Selection —</span></a></div>
+
+  <div class="iCIMS_TableRow">
+    <label id="label_state" for="state">State</label>
+    <select id="state" hidden><option>Texas</option></select>
+    <a id="state_icimsDropdown" class="dropdown-select" role="combobox" href="#" aria-expanded="false"
+      data-options="Massachusetts|New Jersey|Texas" data-search><span class="dropdown-text">— Make a Selection —</span></a></div>
+
+  <button type="submit">Submit Profile</button>
+</form>
+<script>
+const months = ['', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const days = ['', ...Array.from({ length: 31 }, (_, i) => String(i + 1))];
+for (const [kind, values] of [['month', months], ['day', days]]) {
+  document.querySelectorAll(`select.${kind}`).forEach((list) => values.forEach((v) => list.add(new Option(v, v))));
+}
+// "Add": one more empty copy of the last work block, drawn a moment later as the real page would.
+document.getElementById('add_work').addEventListener('click', (event) => {
+  event.preventDefault();
+  const rows = [...document.querySelectorAll('[data-collection="rcf3211"]')];
+  const last = rows[rows.length - 1];
+  const number = 60 + rows.length + 1;
+  setTimeout(() => {
+    const row = last.cloneNode(true);
+    row.querySelectorAll('[id], [for]').forEach((n) => ['id', 'for'].forEach((a) => {
+      if (n.hasAttribute(a)) n.setAttribute(a, n.getAttribute(a).replace(/\d+_/, `${number}_`));
+    }));
+    row.querySelectorAll('input, select, textarea').forEach((box) => { box.value = ''; });
+    last.after(row);
+  }, 300);
+});
+document.querySelectorAll('a.dropdown-select').forEach((opener) => {
+  const panel = document.createElement('div');
+  panel.id = `${opener.id}_ctnr`;
+  panel.hidden = true;
+  const search = document.createElement('input');
+  search.className = `dropdown-search${'search' in opener.dataset ? '' : ' dropdown-invisible'}`;
+  search.type = 'text';
+  panel.append(search);
+  const add = (text, index) => {
+    const option = document.createElement('div');
+    option.setAttribute('role', 'option');
+    option.setAttribute('dropdown-index', index);
+    option.textContent = text;
+    option.addEventListener('click', () => {
+      opener.querySelector('.dropdown-text').textContent = text;
+      toggle(false);
+    });
+    panel.append(option);
+  };
+  add('— Make a Selection —', -1);
+  opener.dataset.options.split('|').forEach(add);
+  const toggle = (open) => {
+    panel.hidden = !open;
+    opener.setAttribute('aria-expanded', String(open));
+  };
+  search.addEventListener('keyup', () => panel.querySelectorAll('[role="option"]').forEach((o) => {
+    o.hidden = !o.textContent.toLowerCase().includes(search.value.toLowerCase());
+  }));
+  opener.addEventListener('click', (event) => { event.preventDefault(); toggle(panel.hidden); });
+  opener.after(panel);
+});
+</script>
+</body></html>

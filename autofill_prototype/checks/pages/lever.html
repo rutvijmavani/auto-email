@@ -1,0 +1,59 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Software Engineer (US)</title></head>
+<body>
+<form id="form" action="#">
+<ul>
+  <li class="application-question"><label><div class="application-label">Resume/CV <span class="required">✱</span></div>
+    <div class="application-field"><a class="postings-btn"><span class="default-label">ATTACH RESUME/CV</span>
+    <input class="application-file-input invisible-resume-upload" id="resume-upload-input" name="resume" tabindex="-1" type="file"></a></div></label></li>
+  <li class="application-question"><label><div class="application-label">Full name<span class="required">✱</span></div>
+    <div class="application-field"><input type="text" name="name" required></div></label></li>
+  <li class="application-question"><label><div class="application-label">Email<span class="required">✱</span></div>
+    <div class="application-field"><input type="email" name="email" required></div></label></li>
+  <li class="application-question"><label><div class="application-label">Phone <span class="required">✱</span></div>
+    <div class="application-field"><input type="text" name="phone" required></div></label></li>
+  <!-- the page's own label holds the pop-up list too -->
+  <li class="application-question" data-qa="structured-contact-location-question"><label>
+    <div class="application-label">Current location </div>
+    <div class="application-field"><input class="location-input" id="location-input" type="text" maxlength="100" name="location">
+      <input id="selected-location" type="hidden" name="selectedLocation">
+      <div class="dropdown-container"><div class="dropdown-results"></div>
+        <div class="dropdown-no-results">No location found. Try entering a different location</div></div></div></label></li>
+  <li class="application-question"><label><div class="application-label">Current company</div>
+    <div class="application-field"><input type="text" name="org"></div></label></li>
+  <li class="application-question"><label><div class="application-label">LinkedIn URL</div>
+    <div class="application-field"><input type="text" name="urls[LinkedIn]"></div></label></li>
+  <li class="application-question"><label><div class="application-label">GitHub URL</div>
+    <div class="application-field"><input type="text" name="urls[GitHub]"></div></label></li>
+  <li class="application-question custom-question"><div><div class="application-label full-width textarea"><div class="text">How did you find out about us?</div></div>
+    <div class="application-field full-width"><textarea class="card-field-input" name="cards[a3][field1]"></textarea></div></div></li>
+  <li class="application-question custom-question"><div><div class="application-label full-width"><div class="text">Are you willing to relocate?<span class="required">✱</span></div></div>
+    <div class="application-field"><ul data-qa="multiple-choice">
+      <li><label><input type="radio" name="cards[82][field0]"><span class="application-answer-alternative">Yes</span></label></li>
+      <li><label><input type="radio" name="cards[82][field0]"><span class="application-answer-alternative">No</span></label></li></ul></div></div></li>
+  <li class="application-question"><label><div class="application-label">Gender</div><div class="application-field"><div class="application-dropdown">
+    <select name="eeo[gender]"><option>Select ...</option><option>Male</option><option>Female</option><option>Decline to self-identify</option></select></div></div></label></li>
+  <li class="application-question"><label><div class="application-label">Veteran status</div><div class="application-field"><div class="application-dropdown">
+    <select name="eeo[veteran]"><option>Select ...</option><option>I am a veteran</option><option>I am not a veteran</option><option>Decline to self-identify</option></select></div></div></label></li>
+</ul>
+<button id="btn-submit" class="postings-btn template-btn-submit" type="button">SUBMIT APPLICATION</button>
+</form>
+<script>
+const cities = ['Boston, MA, USA', 'Boston, Lincolnshire, England, United Kingdom', 'Austin, TX, USA'];
+const input = document.getElementById('location-input');
+const results = document.querySelector('.dropdown-results');
+const picked = document.getElementById('selected-location');
+input.addEventListener('input', () => {
+  picked.value = '';
+  results.innerHTML = '';
+  const text = input.value.trim().toLowerCase();
+  if (!text) return;
+  cities.filter((c) => c.toLowerCase().startsWith(text)).forEach((c) => {
+    const row = document.createElement('div');
+    row.textContent = c;
+    row.addEventListener('click', () => { input.value = c; picked.value = c; results.innerHTML = ''; });
+    results.appendChild(row);
+  });
+});
+</script>
+</body></html>
