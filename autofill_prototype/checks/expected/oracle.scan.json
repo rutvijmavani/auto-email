@@ -1,0 +1,88 @@
+{
+ "page_errors": [],
+ "reports": [
+  {
+   "fields": [
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "",
+     "label": "First Name",
+     "options": [],
+     "required": false,
+     "type": "text",
+     "value": ""
+    },
+    {
+     "choices_note": "no list appeared",
+     "filled": false,
+     "group": "",
+     "label": "Country",
+     "options": [],
+     "required": false,
+     "type": "combobox",
+     "value": ""
+    },
+    {
+     "choices_note": "no list appeared",
+     "filled": false,
+     "group": "",
+     "label": "Address Line 1",
+     "options": [],
+     "required": false,
+     "type": "combobox",
+     "value": ""
+    },
+    {
+     "choices_note": "no list appeared",
+     "filled": false,
+     "group": "",
+     "label": "State",
+     "options": [],
+     "required": false,
+     "type": "combobox",
+     "value": ""
+    },
+    {
+     "choices_note": "no list appeared",
+     "filled": false,
+     "group": "",
+     "label": "Gender",
+     "options": [],
+     "required": false,
+     "type": "combobox",
+     "value": ""
+    },
+    {
+     "choices_note": "no list appeared",
+     "filled": false,
+     "group": "",
+     "label": "Preferred Location",
+     "options": [],
+     "required": false,
+     "type": "combobox",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "",
+     "label": "Upload Resume",
+     "options": [],
+     "required": false,
+     "type": "file",
+     "value": ""
+    }
+   ],
+   "step": "",
+   "totals": {
+    "changed": 0,
+    "fields": 7,
+    "filled": 0,
+    "required_empty": 0,
+    "skipped_hidden": 0,
+    "unlabelled": 0
+   }
+  }
+ ]
+}

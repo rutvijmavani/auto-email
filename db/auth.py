@@ -1,0 +1,77 @@
+"""Database reads and writes for sign-in. No rules here: auth/service.py decides, this file stores."""
+from db.connection import get_conn
+
+USER_COLUMNS = "id, email, name, role, is_active"
+
+
+def find_user_by_email(email):
+    with get_conn() as conn:
+        return conn.execute("SELECT id, email, name, role, is_active, password_hash FROM users "
+                            "WHERE lower(email) = lower(%s)", (email,)).fetchone()
+
+
+def create_user(email, name, password_hash):
+    """The new row is always a normal user. Returns the row, or None if the email is taken."""
+    with get_conn() as conn:
+        return conn.execute(
+            "INSERT INTO users (email, name, password_hash) VALUES (%s, %s, %s) "
+            "ON CONFLICT (email) DO NOTHING RETURNING " + USER_COLUMNS, (email, name, password_hash)).fetchone()
+
+
+def set_password_hash(email, password_hash):
+    with get_conn() as conn:
+        return conn.execute("UPDATE users SET password_hash = %s WHERE lower(email) = lower(%s)",
+                            (password_hash, email)).rowcount
+
+
+def set_role(email, role):
+    with get_conn() as conn:
+        return conn.execute("UPDATE users SET role = %s WHERE lower(email) = lower(%s)",
+                            (role, email)).rowcount
+
+
+def insert_session(token_hash, user_id, days):
+    with get_conn() as conn:
+        conn.execute("INSERT INTO auth_session (token_hash, user_id, expires_at) "
+                     "VALUES (%s, %s, NOW() + make_interval(days => %s))", (token_hash, user_id, days))
+
+
+def find_user_by_token_hash(token_hash):
+    """The user of a sign-in that has not expired, or None."""
+    with get_conn() as conn:
+        return conn.execute(
+            "SELECT u.id, u.email, u.name, u.role, u.is_active FROM auth_session s "
+            "JOIN users u ON u.id = s.user_id WHERE s.token_hash = %s AND s.expires_at > NOW()",
+            (token_hash,)).fetchone()
+
+
+def delete_session(token_hash):
+    with get_conn() as conn:
+        conn.execute("DELETE FROM auth_session WHERE token_hash = %s", (token_hash,))
+
+
+def delete_sessions_of_user(user_id):
+    with get_conn() as conn:
+        conn.execute("DELETE FROM auth_session WHERE user_id = %s", (user_id,))
+
+
+def delete_expired_sessions():
+    with get_conn() as conn:
+        conn.execute("DELETE FROM auth_session WHERE expires_at <= NOW()")
+
+
+def record_failed_signin(email):
+    with get_conn() as conn:
+        conn.execute("INSERT INTO auth_failed_signin (email) VALUES (lower(%s))", (email,))
+
+
+def count_recent_failed_signins(email, minutes):
+    with get_conn() as conn:
+        return conn.execute(
+            "SELECT COUNT(*) AS n FROM auth_failed_signin WHERE email = lower(%s) "
+            "AND failed_at > NOW() - make_interval(mins => %s)", (email, minutes)).fetchone()["n"]
+
+
+def clear_failed_signins(email):
+    with get_conn() as conn:
+        conn.execute("DELETE FROM auth_failed_signin WHERE email = lower(%s)", (email,))

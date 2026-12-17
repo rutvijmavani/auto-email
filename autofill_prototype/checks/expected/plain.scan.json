@@ -1,0 +1,157 @@
+{
+ "page_errors": [],
+ "reports": [
+  {
+   "fields": [
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "",
+     "label": "Email me jobs",
+     "options": [],
+     "required": false,
+     "type": "email",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "",
+     "label": "Full Name",
+     "options": [],
+     "required": true,
+     "type": "text",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "",
+     "label": "Cover letter",
+     "options": [],
+     "required": false,
+     "type": "file",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "",
+     "label": "Upload your CV",
+     "options": [],
+     "required": false,
+     "type": "file",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "",
+     "label": "Notice period",
+     "options": [
+      "-- Select --",
+      "None",
+      "2 weeks",
+      "Not applicable"
+     ],
+     "required": false,
+     "type": "select",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "",
+     "label": "Are you willing to relocate?",
+     "options": [
+      "Please select",
+      "Yes, anywhere",
+      "No"
+     ],
+     "required": false,
+     "type": "select",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "",
+     "label": "Referral code",
+     "options": [],
+     "required": false,
+     "type": "text",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "Which shifts can you work?",
+     "label": "Day",
+     "options": [],
+     "required": false,
+     "type": "checkbox",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "Which shifts can you work?",
+     "label": "Night",
+     "options": [],
+     "required": false,
+     "type": "checkbox",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "Do you hold a driving licence?",
+     "label": "Yes",
+     "options": [],
+     "required": false,
+     "type": "radio",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "Do you hold a driving licence?",
+     "label": "No",
+     "options": [],
+     "required": false,
+     "type": "radio",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": true,
+     "group": "Are you over 18?",
+     "label": "Yes",
+     "options": [],
+     "required": false,
+     "type": "radio",
+     "value": "Yes"
+    },
+    {
+     "choices_note": "",
+     "filled": true,
+     "group": "Are you over 18?",
+     "label": "No",
+     "options": [],
+     "required": false,
+     "type": "radio",
+     "value": ""
+    }
+   ],
+   "step": "",
+   "totals": {
+    "changed": 0,
+    "fields": 13,
+    "filled": 2,
+    "required_empty": 1,
+    "skipped_hidden": 1,
+    "unlabelled": 0
+   }
+  }
+ ]
+}

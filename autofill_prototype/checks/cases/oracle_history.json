@@ -1,0 +1,17 @@
+{
+  "url": "https://fa-test.fa.ocs.oraclecloud.com/hcmUI/CandidateExperience/en/sites/Acme/job/1/apply/section/3/",
+  "answers": {
+    "First Name": "Sam"
+  },
+  "history": {
+    "bad_dates": [],
+    "work": [
+      {"employer": "Initech", "title": "Engineer", "city": "Boston", "start_year": "2024", "start_month": "2"}
+    ],
+    "school": [
+      {"school": "Northeastern University", "degree": "MS", "major": "Computer Science", "end_year": "2027", "end_month": "5"},
+      {"school": "Boston University", "degree": "BS", "major": "History", "end_year": "2022", "end_month": "5"}
+    ]
+  },
+  "after": "#next"
+}

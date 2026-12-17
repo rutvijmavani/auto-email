@@ -12,8 +12,10 @@ import streamlit as st
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../..")))
 from db.connection import get_conn
 from frontend.db_utils import query as _query, SOURCE_LABELS as _SOURCE_LABELS
+from frontend.auth_gate import require_sign_in
 
 st.set_page_config(page_title="Companies", page_icon="🏢", layout="wide")
+require_sign_in()
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Constants

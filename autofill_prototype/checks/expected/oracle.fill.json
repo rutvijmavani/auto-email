@@ -1,0 +1,218 @@
+{
+ "asked": [
+  "First Name",
+  "Country",
+  "Address Line 1",
+  "State",
+  "Gender",
+  "Preferred Location",
+  "Are you 18 years old or older?",
+  "Are you legally authorized to work here?"
+ ],
+ "boxes": {
+  "addressLine1-1": "1 Main Street",
+  "attachment-upload-2": "resume.pdf",
+  "country-1": "United States",
+  "firstName-1": "Sam",
+  "gender-1": "Male",
+  "preferredLocations-1": "",
+  "region2-1": "New Jersey"
+ },
+ "choose": [],
+ "company": [
+  "Acme"
+ ],
+ "fill_log": [
+  {
+   "filled": 9,
+   "filled_required": 0,
+   "left_blank": 0,
+   "required_questions": 0,
+   "total_questions": 9,
+   "watched_boxes": 8
+  }
+ ],
+ "fill_log_sent_on_click": [
+  false,
+  false
+ ],
+ "page_errors": [],
+ "panel": [
+  "Filled 9: Resume, First Name, Country, Address Line 1, State, Gender, Preferred Location, Are you 18 years old or older?, Are you legally authorized to work here?",
+  "Left for you 0:"
+ ],
+ "saved_on_click": [
+  {
+   "answers": [
+    {
+     "field": "firstName-1|First Name",
+     "filled": false,
+     "from": "",
+     "kept": true,
+     "label": "First Name",
+     "method": "",
+     "root": "",
+     "value": "Sam"
+    },
+    {
+     "field": "country-1|Country",
+     "filled": false,
+     "from": "",
+     "kept": true,
+     "label": "Country",
+     "method": "",
+     "root": "",
+     "value": "United States"
+    },
+    {
+     "field": "addressLine1-1|Address Line 1",
+     "filled": false,
+     "from": "",
+     "kept": true,
+     "label": "Address Line 1",
+     "method": "",
+     "root": "",
+     "value": "1 Main Street"
+    },
+    {
+     "field": "region2-1|State",
+     "filled": false,
+     "from": "",
+     "kept": true,
+     "label": "State",
+     "method": "",
+     "root": "",
+     "value": "New Jersey"
+    },
+    {
+     "field": "gender-1|Gender",
+     "filled": false,
+     "from": "",
+     "kept": true,
+     "label": "Gender",
+     "method": "",
+     "root": "",
+     "value": "Male"
+    },
+    {
+     "field": "preferredLocations-1|Preferred Location",
+     "filled": false,
+     "from": "",
+     "kept": true,
+     "label": "Preferred Location",
+     "method": "",
+     "root": "",
+     "value": "Boston"
+    },
+    {
+     "field": "|Are you 18 years old or older?",
+     "filled": true,
+     "from": "Yes",
+     "kept": true,
+     "label": "Are you 18 years old or older?",
+     "method": "",
+     "root": "adult",
+     "value": "Yes"
+    },
+    {
+     "field": "|Are you legally authorized to work here?",
+     "filled": true,
+     "from": "Yes",
+     "kept": true,
+     "label": "Are you legally authorized to work here?",
+     "method": "",
+     "root": "authorized",
+     "value": "Yes"
+    }
+   ],
+   "key": "https://fa-test.fa.ocs.oraclecloud.com/hcmUI/CandidateExperience/en/sites/Acme/job/1?",
+   "submitted": false
+  },
+  {
+   "answers": [
+    {
+     "field": "firstName-1|First Name",
+     "filled": false,
+     "from": "",
+     "kept": true,
+     "label": "First Name",
+     "method": "",
+     "root": "",
+     "value": "Sam"
+    },
+    {
+     "field": "country-1|Country",
+     "filled": false,
+     "from": "",
+     "kept": true,
+     "label": "Country",
+     "method": "",
+     "root": "",
+     "value": "United States"
+    },
+    {
+     "field": "addressLine1-1|Address Line 1",
+     "filled": false,
+     "from": "",
+     "kept": true,
+     "label": "Address Line 1",
+     "method": "",
+     "root": "",
+     "value": "1 Main Street"
+    },
+    {
+     "field": "region2-1|State",
+     "filled": false,
+     "from": "",
+     "kept": true,
+     "label": "State",
+     "method": "",
+     "root": "",
+     "value": "New Jersey"
+    },
+    {
+     "field": "gender-1|Gender",
+     "filled": false,
+     "from": "",
+     "kept": true,
+     "label": "Gender",
+     "method": "",
+     "root": "",
+     "value": "Male"
+    },
+    {
+     "field": "preferredLocations-1|Preferred Location",
+     "filled": false,
+     "from": "",
+     "kept": true,
+     "label": "Preferred Location",
+     "method": "",
+     "root": "",
+     "value": "Boston"
+    },
+    {
+     "field": "|Are you 18 years old or older?",
+     "filled": true,
+     "from": "Yes",
+     "kept": true,
+     "label": "Are you 18 years old or older?",
+     "method": "",
+     "root": "adult",
+     "value": "Yes"
+    },
+    {
+     "field": "|Are you legally authorized to work here?",
+     "filled": true,
+     "from": "Yes",
+     "kept": true,
+     "label": "Are you legally authorized to work here?",
+     "method": "",
+     "root": "authorized",
+     "value": "Yes"
+    }
+   ],
+   "key": "https://fa-test.fa.ocs.oraclecloud.com/hcmUI/CandidateExperience/en/sites/Acme/job/1?",
+   "submitted": false
+  }
+ ]
+}
