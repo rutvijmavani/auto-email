@@ -836,3 +836,21 @@ Need detection_failure_reason column to categorise:
   → Unsupported ATS → mark permanently
   → Wrong domain → fixable automatically
   → Custom ATS → already handled separately
+---
+
+## Autofill Sign-in (`auth/service.py`)
+
+### 🔴 Sign-in lockout is keyed to the email only (security)
+**Discovered:** 2026-12-18 (CodeRabbit review, batch 4)
+**Symptom:** After `AUTH_MAX_FAILED_SIGNINS` wrong passwords within
+`AUTH_FAILED_WINDOW_MINUTES`, `sign_in` refuses even the correct password.
+Anyone who knows an email can type wrong passwords on purpose and lock
+that user (or the admin) out; they never need to get in.
+**Where:** `auth/service.py::sign_in`, `db/auth.py` (`record_failed_signin`,
+`count_recent_failed_signins`), table `auth_failed_signin` (email only, no address).
+**Decision:** left as is for now (few users, app not public). Deal with it
+when more users start using the app.
+**Suggested fix:** count failures per email + IP address (add an address
+column), so a stranger only locks out their own address; or slow sign-ins
+down (throttle) instead of refusing. Trade-off: many addresses can guess a
+little more freely.
