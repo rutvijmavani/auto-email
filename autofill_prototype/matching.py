@@ -15,7 +15,8 @@ import monitor  # noqa: E402
 from vector_search import make_index  # noqa: E402
 from choose import choose  # noqa: E402
 from request_log import logger  # noqa: E402
-from tables import DATA, Store, clean, read_pairs, same_value, write_pairs  # noqa: E402
+import model_store  # noqa: E402
+from tables import Store, clean, read_pairs, same_value, write_pairs  # noqa: E402
 
 MODELS = os.environ.get("AUTOFILL_MODEL_DIR", os.path.join(os.path.expanduser("~"), "autofill-runtime", "models"))
 QUORA = os.environ.get("AUTOFILL_QUORA", "m_quora_2b")
@@ -23,7 +24,6 @@ TOP_N = int(os.environ.get("AUTOFILL_TOP_N", "5"))
 THRESHOLD = float(os.environ.get("AUTOFILL_THRESHOLD", "0.5"))
 NAME_ENDINGS = set(os.environ.get(
     "AUTOFILL_NAME_ENDINGS", "usa,us,inc,llc,ltd,corp,corporation,co").split(","))
-TRAINED = os.path.join(DATA, "model")  # written by night.py when a training passes its check
 SECRET = re.compile(r"password|passcode|verification code|security (answer|code)|social security|\bssn\b|"
                     r"national id|passport|tax id|card number|date of birth", re.I)
 
@@ -39,15 +39,23 @@ def generic(question, company):
     return question
 
 
+def load_quora(folder):
+    quora = CrossEncoder(folder, device="cpu", model_kwargs={"dtype": "float32"})
+    quora.model.eval()
+    return quora
+
+
 class Matcher:
     def __init__(self):
         started = time.time()
         self.emb = SentenceTransformer(os.path.join(MODELS, "m_emb"), device="cpu", model_kwargs={"dtype": "float32"})
-        folder = TRAINED if os.path.isdir(TRAINED) else os.path.join(MODELS, QUORA)
-        self.version = (time.strftime("trained %Y-%m-%d %H:%M", time.localtime(os.path.getmtime(folder)))
-                        if folder == TRAINED else QUORA)
-        self.quora = CrossEncoder(folder, device="cpu", model_kwargs={"dtype": "float32"})
-        self.quora.model.eval()
+        live = model_store.has(model_store.LIVE)
+        folder = model_store.LIVE if live else os.path.join(MODELS, QUORA)
+        # the stamp the model got when it went live; a model from before stamps existed shows its folder date
+        self.version = ((model_store.stamp_of(folder)
+                         or time.strftime("trained %Y-%m-%d %H:%M", time.localtime(os.path.getmtime(folder))))
+                        if live else QUORA)
+        self.quora = load_quora(folder)
         # picks a dropdown choice when no choice has the stored text (choose.py)
         self.nli = CrossEncoder(os.path.join(MODELS, "m_nli"), device="cpu", model_kwargs={"dtype": "float32"})
         self.entails = next(i for i, name in self.nli.model.config.id2label.items() if name.lower() == "entailment")
