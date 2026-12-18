@@ -854,3 +854,18 @@ when more users start using the app.
 column), so a stranger only locks out their own address; or slow sign-ins
 down (throttle) instead of refusing. Trade-off: many addresses can guess a
 little more freely.
+
+### 🔴 Do right after the deployment: label the old recruiters / CareerShift rows
+**Discovered:** 2026-12-18 (CodeRabbit review, batch 5)
+**What:** Rows in `recruiters` (`found_by_user_id`) and `careershift_quota`
+(`user_id`) from before multi-user have no owner. `scripts/add_user.py` gives
+them to user id 2 the first time it runs.
+**Risk:** With open sign-up a stranger can take id 2 before the operator does.
+The new `add_user.py` then skips the labeling and warns. If a failed deploy
+rolls the code back to `main`, the OLD `add_user.py` writes `2` onto the
+unowned rows without checking who id 2 is, so the stranger would own them.
+**To do:** Right after the deployment, create the operator account with
+`add_user.py` (it must get id 2) so the old rows are labeled before anyone else
+signs up. Once no row has an empty owner, the risk is gone. If a rollback ever
+happens while rows are still unowned, check who has id 2 and who owns those
+rows before running the old script.
