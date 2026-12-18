@@ -1828,8 +1828,12 @@ Reading the answer: the newest `recruiter_pipeline_*.dump` should be dated last 
 around 01:00 and be roughly the size of the others (not 0 bytes). If it is there, also
 test it can be read (does not restore anything):
 
+Use the `pg_restore` from the configured tools folder (`PG_BIN_DIR` in the project's `.env`,
+empty = the one on PATH), not whichever one PATH finds first: an older one cannot read a
+newer server's dump. Run it from the project folder on the VM:
+
 ```powershell
-ssh opc@<vm-address> "pg_restore --list /mnt/backups/<newest-file>.dump | head -n 5"
+ssh opc@<vm-address> "cd <project-folder> && \"\$(sed -n 's/^PG_BIN_DIR=//p' .env)/pg_restore\" --list /mnt/backups/<newest-file>.dump | head -n 5"
 ```
 
 If it is NOT there, find out why, in this order (nothing guessed; each is a thing to look at):
@@ -1960,7 +1964,8 @@ evening.
    works (for example a symlink in `/etc/systemd/system/`); not tested yet (Open). The
    fallback is to edit the units' `After=`/`Wants=` lines.
 8. Start the units, watch the deploy health check, then `python scripts/backup_db.py` by
-   hand and read the file with `pg_restore --list`.
+   hand and read the file with `pg_restore --list`, using the `pg_restore` in `PG_BIN_DIR`
+   (`/usr/pgsql-18/bin/pg_restore`), not the one PATH finds.
 
 **Step 3 result (owner ran it on the VM, 2026-12-16, 11:15-12:00).** The live database is now
 Postgres 18.7 on port 5432 (`postgresql-18`, enabled at boot), with `citext` and `vector`.

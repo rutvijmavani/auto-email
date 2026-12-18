@@ -194,11 +194,13 @@ def add_application_endpoint():
 
     if created:
         logger.info("added application id=%s company=%r user_id=%s status=%s", app_id, company, user_id, status)
-        # The Submit popup's guesses, when it sent them: kept to measure how often the user corrects them.
-        if data.get('decision') is not None:
-            decision_log.record(app_id, data['decision'], company, job_title)
     else:
         logger.info("duplicate application id=%s company=%r user_id=%s", app_id, company, user_id)
+    # The Submit popup's guesses, when it sent them: kept to measure how often the user corrects them.
+    # Also on a retry: the application may be saved while its first log write was not. The write keeps
+    # the first row it gets, so a retry never doubles it.
+    if data.get('decision') is not None:
+        decision_log.record(app_id, data['decision'], company, job_title)
 
     return jsonify({'id': app_id, 'created': created}), 201 if created else 200
 

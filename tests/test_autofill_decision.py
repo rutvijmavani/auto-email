@@ -88,6 +88,17 @@ class TestBuildRows(unittest.TestCase):
         self.assertEqual([c["was_picked"] for c in candidates], [True, False])
         self.assertTrue(all(len(c["name"]) == limit for c in candidates))   # only the stored copy is cut
 
+    def test_text_the_database_cannot_hold_is_dropped_not_fatal(self):
+        raw = {"company": {"guess": "Stripe", "model_version": "v\x00", "candidates": [
+                   {"name": "Bad\x00name"}, {"name": "Lone\ud800"}, {"name": "Stripe", "from_rule": "r\x00"},
+                   {"name": "Zoë \U0001F600"}]},
+               "title": {"guess": "T", "source": "s\ud800"}}
+        decision, candidates = self.build(raw, title="T")
+        self.assertEqual([c["name"] for c in candidates], ["Stripe", "Zoë \U0001F600"])
+        self.assertIsNone(candidates[0]["from_rule"])
+        self.assertIsNone(decision["model_version"])
+        self.assertEqual(decision["title_source"], "none")
+
     def test_a_count_too_big_for_the_database_is_dropped(self):
         self.assertEqual(service._count(service.INTEGER_MAX), service.INTEGER_MAX)
         for bad in (service.INTEGER_MAX + 1, -1, True, 1.5, "3"):

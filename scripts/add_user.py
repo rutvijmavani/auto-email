@@ -24,6 +24,8 @@ from db.db import get_conn, init_db
 init_logging("add_user")
 logger = get_logger(__name__)
 
+LEGACY_OWNER_ID = 2   # all recruiter / CareerShift rows from before multi-user belong to this account
+
 
 def _run_deferred_backfills_for_user2(conn, user_id: int) -> None:
     """
@@ -87,30 +89,45 @@ def main() -> int:
                          args.email, existing["id"])
             return 1
 
-        row = c.execute("""
-            INSERT INTO users (email, name, resume_path)
-            VALUES (%s, %s, %s)
-            RETURNING id
-        """, (args.email, args.name, args.resume_path)).fetchone()
+        # Legacy rows belong to the account with id LEGACY_OWNER_ID, so while any are unowned the new
+        # user must BE that id. Self-service sign-up may have taken it first: then nothing is
+        # backfilled (it would go to the wrong person) and the operator is told.
+        legacy_pending = bool(
+            c.execute("SELECT 1 FROM careershift_quota WHERE user_id IS NULL LIMIT 1").fetchone()
+            or c.execute("SELECT 1 FROM recruiters WHERE found_by_user_id IS NULL LIMIT 1").fetchone()
+        )
+        owner_taken = c.execute(
+            "SELECT email FROM users WHERE id = %s", (LEGACY_OWNER_ID,)).fetchone() if legacy_pending else None
+        take_legacy_id = legacy_pending and owner_taken is None
+
+        if take_legacy_id:
+            row = c.execute("""
+                INSERT INTO users (id, email, name, resume_path)
+                VALUES (%s, %s, %s, %s)
+                RETURNING id
+            """, (LEGACY_OWNER_ID, args.email, args.name, args.resume_path)).fetchone()
+            c.execute("SELECT setval(pg_get_serial_sequence('users', 'id'), "
+                      "GREATEST((SELECT MAX(id) FROM users), 1))")   # later sign-ups continue after it
+        else:
+            row = c.execute("""
+                INSERT INTO users (email, name, resume_path)
+                VALUES (%s, %s, %s)
+                RETURNING id
+            """, (args.email, args.name, args.resume_path)).fetchone()
         new_id = row["id"]
         logger.info("add_user: created user id=%d name=%r email=%r resume_path=%r",
                     new_id, args.name, args.email, args.resume_path)
 
-        # Run deferred backfills whenever NULL rows remain in either legacy table.
-        # Check both: careershift_quota.user_id and recruiters.found_by_user_id.
-        # Either table may have NULLs independently — e.g. careershift_quota was
-        # already backfilled on a previous add_user run but recruiters still has
-        # rows added before multi-user support.
-        has_null = (
-            c.execute(
-                "SELECT 1 FROM careershift_quota WHERE user_id IS NULL LIMIT 1"
-            ).fetchone()
-            or c.execute(
-                "SELECT 1 FROM recruiters WHERE found_by_user_id IS NULL LIMIT 1"
-            ).fetchone()
-        )
-        if has_null:
-            _run_deferred_backfills_for_user2(conn, 2)
+        # Run the deferred backfills whenever NULL rows remain in either legacy table (either may have
+        # NULLs on its own), and only for the user who holds the legacy id.
+        if take_legacy_id:
+            _run_deferred_backfills_for_user2(conn, new_id)
+        elif legacy_pending:
+            print(f"\n[WARNING] Legacy recruiter / CareerShift rows have no owner, and id {LEGACY_OWNER_ID} "
+                  f"already belongs to {owner_taken['email']!r}. Nothing was backfilled. Check that account "
+                  f"is the legacy owner, then backfill by hand.")
+            logger.warning("add_user: legacy rows unowned; id %d already taken by %r - no backfill",
+                           LEGACY_OWNER_ID, owner_taken["email"])
 
         conn.commit()
 

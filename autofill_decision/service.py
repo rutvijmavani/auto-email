@@ -15,8 +15,20 @@ COMPANY_DECIDED_BY = ("rules", "model", "model_top", "none")
 NOTHING_GUESSED = "none"
 
 
+def _storable(value):
+    """The text as sent when the database can hold it, else "". A NUL or a lone surrogate (both valid in
+    JSON) would fail the whole decision transaction; the part is dropped instead."""
+    if not isinstance(value, str) or "\x00" in value:
+        return ""
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return ""
+    return value
+
+
 def _text(value, limit=AUTOFILL_DECISION_NAME_MAX):
-    return value.strip()[:limit] if isinstance(value, str) else ""
+    return _storable(value).strip()[:limit]
 
 
 INTEGER_MAX = 2_147_483_647   # the largest value the database's integer column holds
@@ -33,7 +45,7 @@ def _differs(guess, final):
 
 def _whole_text(value):
     """The text as sent, trimmed but not cut: names are compared whole, only the stored copy is cut."""
-    return value.strip() if isinstance(value, str) else ""
+    return _storable(value).strip()
 
 
 def _candidates(raw, field, guess):

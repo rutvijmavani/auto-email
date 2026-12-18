@@ -31,6 +31,10 @@ def _text(value, what):
         return ""
     if not isinstance(value, str):
         raise AuthError("The %s must be text." % what)
+    try:
+        value.encode("utf-8")   # a lone surrogate (valid in JSON) cannot be stored or hashed: refuse it here, not as a 500
+    except UnicodeEncodeError:
+        raise AuthError("The %s has a character that cannot be saved." % what) from None
     return value
 
 

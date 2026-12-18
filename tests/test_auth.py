@@ -82,6 +82,12 @@ class TestSignUpIn(AuthCase):
                 call()
             self.assertEqual(ctx.exception.status, 400)
 
+    def test_a_password_that_cannot_be_encoded_is_a_400_but_real_unicode_works(self):
+        with self.assertRaises(service.AuthError) as ctx:
+            service.sign_up("d@auth-test.example", "D", "long enough \ud800 password")
+        self.assertEqual(ctx.exception.status, 400)
+        self.assertIn("token", service.sign_up("e@auth-test.example", "E", "pässwörd-\U0001F600-long"))
+
     def test_fields_that_are_not_text_are_a_400_not_a_crash(self):
         self.new_user()
         for call in (lambda: service.sign_in(["ada@auth-test.example"], PASSWORD),
