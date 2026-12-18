@@ -29,7 +29,7 @@ def verify_password(password, stored):
             return False
         got = _derive(password, base64.b64decode(salt), int(n))
         return hmac.compare_digest(got, base64.b64decode(expected))
-    except (AttributeError, ValueError):
+    except (AttributeError, ValueError, OverflowError):  # OverflowError: a damaged cost too big to use
         return False
 
 

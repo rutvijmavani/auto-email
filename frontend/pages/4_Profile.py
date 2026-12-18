@@ -1,7 +1,8 @@
 """
 frontend/pages/4_Profile.py — your profile: name, contact, work authorization and sponsorship answers,
 work and education history, the other answers the autofill has saved, and your resume.
-What you save here is what the autofill extension fills from.
+What you save here is kept in your account. Until the extension is switched over to it (design doc
+section 14.8), the extension still fills from the answers on your own computer, so the page says so.
 """
 import os
 import sys
@@ -40,7 +41,9 @@ def _list_editor(key, title, columns):
 
 
 st.title("Your profile")
-st.caption("Save your answers once. The autofill extension uses them to fill applications.")
+st.caption("Your answers are saved in your account. For now the autofill extension still fills "
+           "applications from the answers kept on your own computer, so a change made here does not "
+           "reach the fill until the extension is switched over to your account.")
 
 with st.form("profile"):
     changes = {}

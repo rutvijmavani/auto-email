@@ -855,7 +855,7 @@ column), so a stranger only locks out their own address; or slow sign-ins
 down (throttle) instead of refusing. Trade-off: many addresses can guess a
 little more freely.
 
-### 🔴 Do right after the deployment: label the old recruiters / CareerShift rows
+### 🔴 During the deployment, before sign-up opens: label the old recruiters / CareerShift rows
 **Discovered:** 2026-12-18 (CodeRabbit review, batch 5)
 **What:** Rows in `recruiters` (`found_by_user_id`) and `careershift_quota`
 (`user_id`) from before multi-user have no owner. `scripts/add_user.py` gives
@@ -864,8 +864,10 @@ them to user id 2 the first time it runs.
 The new `add_user.py` then skips the labeling and warns. If a failed deploy
 rolls the code back to `main`, the OLD `add_user.py` writes `2` onto the
 unowned rows without checking who id 2 is, so the stranger would own them.
-**To do:** Right after the deployment, create the operator account with
-`add_user.py` (it must get id 2) so the old rows are labeled before anyone else
-signs up. Once no row has an empty owner, the risk is gone. If a rollback ever
+**To do:** During the deployment, while sign-up is still unreachable (before
+`pipeline-api` is started or reopened to users), create the operator account with
+`add_user.py` (it must get id 2) so the old rows are labeled before any other
+user can sign up. Do not leave this as a step after the service is open. Once no
+row has an empty owner, the risk is gone. If a rollback ever
 happens while rows are still unowned, check who has id 2 and who owns those
 rows before running the old script.

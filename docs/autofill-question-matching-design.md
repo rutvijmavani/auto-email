@@ -1740,7 +1740,9 @@ measured separately).
 - The popup (`content.js`) sends that as `decision` with `/add-application`. The server
   (`autofill_decision/service.py`, `db/autofill_decision.py`) checks it and writes tables A and B in one
   transaction right after the application is added. It is a second transaction, not the same one as the
-  application; a failure is logged and never fails the application. A duplicate application writes nothing.
+  application; a failure is logged and never fails the application. A repeated request for an application that
+  already exists adds no second application, but if it carries a decision and the application has no decision row yet
+  (the first log write failed), the row is created; an existing decision row is left unchanged (`api.py`, `add_application` route).
 - `model_score` (table B) is not filled: the company reader returns counts only, not scores (NULL).
 - Tests: `tests/test_autofill_decision.py`, `autofill_prototype/checks/test_company.py`.
 
@@ -1831,12 +1833,13 @@ test it can be read (does not restore anything):
 Use the `pg_restore` from the configured tools folder (`PG_BIN_DIR` in the project's `.env`,
 empty = the one on PATH), not whichever one PATH finds first: an older one cannot read a
 newer server's dump. Run it from the project folder on the VM. The whole remote command is in
-single quotes so PowerShell sends it as it is (it evaluates nothing and removes no quotes); the VM's
-own shell reads `PG_BIN_DIR` from the VM's `.env`. With a folder set it runs `<folder>/pg_restore`;
-with none set it runs plain `pg_restore` from PATH:
+single quotes so PowerShell sends it as it is (it evaluates nothing and removes no quotes). The
+VM reads `PG_BIN_DIR` from `.env` with `python-dotenv`, the same way `scripts/backup_db.py` and
+`scripts/restore_db.sh` do (quotes, comments and spaces handled the same), and the resulting path is
+quoted. With a folder set it runs `<folder>/pg_restore`; with none set it runs plain `pg_restore` from PATH:
 
 ```powershell
-ssh opc@<vm-address> 'cd <project-folder> && d=$(sed -n s/^PG_BIN_DIR=//p .env); ${d:+$d/}pg_restore --list /mnt/backups/<newest-file>.dump | head -n 5'
+ssh opc@<vm-address> 'cd <project-folder> && d=$(python3 -c "import os; from dotenv import load_dotenv; load_dotenv(); print(os.environ.get(\"PG_BIN_DIR\", \"\").strip())"); "${d:+$d/}pg_restore" --list /mnt/backups/<newest-file>.dump | head -n 5'
 ```
 
 If it is NOT there, find out why, in this order (nothing guessed; each is a thing to look at):
