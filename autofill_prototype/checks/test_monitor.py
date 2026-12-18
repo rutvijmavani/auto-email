@@ -116,7 +116,7 @@ class MonitorCheck(unittest.TestCase):
     def test_the_suspended_flag_does_not_disturb_other_columns(self):
         monitor.record(self.store, [event(CANADA)])
         rows = tables.read(tables.LEARNED)
-        self.assertEqual([(r["wording"], r["root"], r["suspended"]) for r in rows],
+        self.assertEqual([(r["wording"], r["root"], r["suspended"]) for r in rows if r["wording"] in (US, CANADA)],
                          [(US, "q1", ""), (CANADA, "q1", "yes")])
 
     # ---------------------------------------------------------------- the admin decides

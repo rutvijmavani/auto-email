@@ -78,10 +78,16 @@ authorization, sponsorship) come only from the user. They are never guessed.
   simplicity every position is treated as a US job for now. Reading the job's country in
   each ATS is separate research of what the extension can see per ATS; it is a later
   improvement and not part of this design.
-- **Agreed 2026-12-07, when the admin joins two roots** (decides "same" for a pair whose
-  wordings sit in different roots), values merge **per user**: only one value stored, keep
-  it; both values equal, keep it; both values different, leave the field **blank** so the
-  user answers again. A blank costs one answer; a wrong fill is never created.
+- **Agreed 2026-12-07, when two roots are joined** (the admin decides "same" for a pair
+  whose wordings sit in different roots, or, since 2026-12-17, Quora says "same" while
+  filling), values merge **per user**: only one value stored, keep it; both values equal,
+  keep it; both values different, leave the field **blank** so the user answers again. A
+  blank costs one answer; a wrong fill is never created.
+- **Agreed 2026-12-17, the nightly sweep** (`night.join_judged_same`) joins pairs Quora judged
+  "same" before joining moved to filling time. It skips a pair you answered "different" (in
+  either order), a pair Gemma disagrees on that still waits for you, and a suspended wording.
+  Two different saved answers merge by the rule above (blank, answered once); the sweep
+  lists those pairs.
 
 ## 4. Full flow (agreed unless marked)
 
@@ -106,7 +112,10 @@ Embedding: top n similar stored wordings                                 |
  v                                                                       |
 Quora judges each of the n (swapped order only if first >= 0.5)          |
  +-- rejects all ------------------------> BLANK                         |
- +-- picks one --------------------------> PREFILL its value ------------+
+ +-- says "same" to one or more ---------> new wording JOINS their roots now   |
+       (agreed 2026-12-17: the answer belongs to the root, so "same" means    |
+        one shared answer, whether or not the user keeps the prefill)         |
+                                         PREFILL the shared root's value -----+
                                                                          |
 BLANK: user answers -> saved as the user's value for the new root        |
                                                                          v
@@ -114,9 +123,9 @@ BLANK: user answers -> saved as the user's value for the new root        |
                                                           |                 |
                                                         keeps it        changes it
                                                           |                 |
-                                          new wording joins the     saved as the new value,
-                                          picked wording's root     no question asked; the
-                                                                    change is counted (4.3)
+                                          value stays        saved as the root's new value,
+                                                              no question asked; the change
+                                                              is counted (4.3)
 
 Then, in the background (new wordings with similar candidates):
 Gemma labels all n pairs -> labels go to the training table (section 5, 6)

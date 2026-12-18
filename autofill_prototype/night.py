@@ -206,6 +206,29 @@ def fix_old_marks():
         tables.write_pairs(rows)
 
 
+def join_judged_same():
+    """Quora said "same" means one shared answer. Matching does it now, so this catches the pairs
+    judged before that: it joins them. A pair you answered "different" (in either order), a pair Gemma
+    disagrees on that still waits for you, and a suspended wording are left alone. Two different saved
+    answers merge as they do when filling: the shared answer goes blank and you answer once."""
+    store, rows = tables.Store(), tables.read_pairs()
+    apart = {pair_key(r["new"], r["saved"]) for r in rows if r.get("admin") == "different"}
+    joined = 0
+    for r in rows:
+        decided_same = r.get("admin") == "same"
+        if not decided_same and (quora_verdict(r) != "same" or r.get("gemma") == "different"):
+            continue
+        if pair_key(r["new"], r["saved"]) in apart or {r["new"].lower(), r["saved"].lower()} & store.suspended:
+            continue
+        note = store.join(r["new"], r["saved"])   # the same merge rule as when filling (design 3)
+        if note.startswith("joined"):
+            joined += 1
+            if "differ" in note:
+                print('  "%s" and "%s": %s' % (r["new"][:60], r["saved"][:60], note))
+    if joined:
+        print("%d judged-same pairs were joined" % joined)
+
+
 def decide(store, a, b, verdict, found):
     """Applies your answer to the saved questions."""
     store.load()
@@ -233,9 +256,23 @@ def failed_waiting(failed, rows):
             and not first_of(pair_rows(rows, f["a"], f["b"]), "admin")]
 
 
+def pair_key(a, b):
+    """One key for a pair of questions, whichever order they were judged in."""
+    return frozenset((a.lower(), b.lower()))
+
+
 def mismatch_waiting(rows):
-    """The pairs Quora and Gemma disagree on that you have not answered yet."""
-    return [r for r in rows if r["gemma"] and not r["learned"] and not r.get("admin") and mismatch(r)]
+    """The pairs Quora and Gemma disagree on that you have not answered yet. A pair is one question
+    to you, not two: an answer in either order settles it, and it is asked once."""
+    answered = {pair_key(r["new"], r["saved"]) for r in rows if r.get("admin")}
+    waiting = []
+    for r in rows:
+        key = pair_key(r["new"], r["saved"])
+        if key in answered or not (r["gemma"] and not r["learned"] and mismatch(r)):
+            continue
+        answered.add(key)
+        waiting.append(r)
+    return waiting
 
 
 def email_waiting(rows):
@@ -304,9 +341,12 @@ def review(rows):
         if not answer:
             continue
         store.load()
-        r["admin"] = settle(store, r["new"], r["saved"], "same" if answer == "s" else "different")
-        note = decide(store, r["new"], r["saved"], r["admin"], [r])
-        tables.save_pair_columns([r], "admin")
+        verdict = settle(store, r["new"], r["saved"], "same" if answer == "s" else "different")
+        found = pair_rows(rows, r["new"], r["saved"])   # both orders carry the one answer
+        note = decide(store, r["new"], r["saved"], verdict, found)
+        for f in found:
+            f["admin"] = verdict
+        tables.save_pair_columns(found, "admin")
         if note:
             print("  " + note)
 
@@ -383,10 +423,15 @@ def report(before, after, pairs, old_model):
         found = pair_rows(table, a, b)
         return graph_relation(store, a, b, found), first_of(found, "gemma")
 
-    run, left_out = check_run.save(
-        check_run.make_row(old_model, time.strftime("trained %Y-%m-%d %H:%M"), pairs, old, new, change[True],
-                           change[False], used, why),
-        check_run.result_rows(pairs, before, after, matching.THRESHOLD, details))
+    try:
+        run, left_out = check_run.save(
+            check_run.make_row(old_model, time.strftime("trained %Y-%m-%d %H:%M"), pairs, old, new, change[True],
+                               change[False], used, why),
+            check_run.result_rows(pairs, before, after, matching.THRESHOLD, details))
+    except Exception as e:   # the PC has no database driver or no real database until the move (design 11.5)
+        print("  WARNING: the check run was NOT recorded (%s: %s). The decision stands: %s."
+              % (type(e).__name__, e, "went live" if used else "rolled back"))
+        return used
     print("  check run %d saved in the database: %s" % (run, "went live" if used else "rolled back"))
     if left_out:
         print("  %d pair(s) not kept: a question in them is not in autofill_wording yet" % left_out)
@@ -415,6 +460,7 @@ def keep_previous(live):
 
 def main():
     fix_old_marks()
+    join_judged_same()
     review_suspended()
     rows = tables.read_pairs()
     for r in rows:

@@ -59,6 +59,22 @@ class Recording(unittest.TestCase):
         with open(self.path, encoding="utf-8") as f:
             self.assertIn("ADD EDUCATION", f.read())
 
+    def test_what_the_page_showed_is_kept_and_in_the_email(self):
+        evidence = {"box": "input:text/combobox", "open": "true", "busy": "false", "boxCharsNow": 6, "typedChars": 6,
+                    "lookups": 3, "emptyLookups": 1, "extra": "dropped",
+                    "seen": {"total": 2, "boxChars": 6, "choices": [{"text": "Boston, Suffolk, MA", "is": "first part"},
+                                                                       {"text": "Boston College, Suffolk, MA", "is": ""}]}}
+        self.store.record({**BODY, "problems": [{"label": "City", "problem": "not found", "evidence": evidence},
+                                                 {"label": "Title", "problem": "no answer", "evidence": "junk"}]})
+        self.assertTrue(self.done.wait(5))
+        text = self.sent[0][1]
+        for part in ("the page showed:", "typed 6 chars", "1. Boston, Suffolk, MA [box = first part]", "2. Boston College"):
+            self.assertIn(part, text)
+        with open(self.path, encoding="utf-8") as f:
+            kept = f.read()
+        self.assertIn('"typed_chars": 6', kept)
+        self.assertNotIn("dropped", kept)
+
     def test_a_huge_structure_is_not_kept_whole(self):
         self.store.record({**BODY, "structure": {"url": "u", "boxes": [{"label": "x" * 100}] * 2000}})
         with open(self.path, encoding="utf-8") as f:

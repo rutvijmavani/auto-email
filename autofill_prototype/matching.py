@@ -14,6 +14,7 @@ from sentence_transformers import CrossEncoder, SentenceTransformer  # noqa: E40
 import monitor  # noqa: E402
 from vector_search import make_index  # noqa: E402
 from choose import choose  # noqa: E402
+from request_log import logger  # noqa: E402
 from tables import DATA, Store, clean, read_pairs, same_value, write_pairs  # noqa: E402
 
 MODELS = os.environ.get("AUTOFILL_MODEL_DIR", os.path.join(os.path.expanduser("~"), "autofill-runtime", "models"))
@@ -54,7 +55,7 @@ class Matcher:
         self.store = Store()
         self.index = make_index(self.store, self.embed)
         self.index.sync()
-        print("models ready in %.0f s (quora: %s)" % (time.time() - started, folder), flush=True)
+        logger.info("models ready in %.0f s (quora: %s)", time.time() - started, folder)
 
     def embed(self, texts):
         new = [t for t in dict.fromkeys(texts) if t not in self.vectors]
@@ -130,8 +131,13 @@ class Matcher:
                                       "picked": "yes" if best and best[2] == saved else ""})
             if text.lower() not in self.store.root_of:
                 self.store.add(text)
-            value = self.store.value(best[1]) if best else ""
-            answers.append({"id": field, "value": value, "root": best[1] if value else "",
+            # Quora said "same": they share one answer from now on, whether or not the user keeps the prefill
+            for _, root, saved in good:
+                if saved.lower() not in self.store.suspended:
+                    self.store.join(text, saved)
+            root = self.store.root_of[text.lower()]
+            value = self.store.value(root) if best else ""
+            answers.append({"id": field, "value": value, "root": root if value else "",
                             "how": "matched: %s (%.2f)" % (best[2], best[0]) if value else "no match"})
         self.store.save_learned()
         write_pairs(pair_rows)
@@ -181,6 +187,5 @@ class Matcher:
             saved += 1
         self.index.sync()   # a wording saved just now gets its vector (database index only has work to do here)
         for wording in monitor.record(self.store, events):
-            print("[monitor] most users change what %r fills: its link is suspended until you decide" % wording,
-                  flush=True)
+            logger.warning("most users change what %r fills: its link is suspended until you decide", wording)
         return {"saved": saved}

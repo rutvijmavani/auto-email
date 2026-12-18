@@ -43,7 +43,8 @@ const cities = ['Boston, MA, USA', 'Boston, Lincolnshire, England, United Kingdo
 const input = document.getElementById('location-input');
 const results = document.querySelector('.dropdown-results');
 const picked = document.getElementById('selected-location');
-input.addEventListener('input', () => {
+// as on the real Lever page: it searches on a key press, not on a changed value
+input.addEventListener('keyup', () => {
   picked.value = '';
   results.innerHTML = '';
   const text = input.value.trim().toLowerCase();
@@ -51,7 +52,7 @@ input.addEventListener('input', () => {
   cities.filter((c) => c.toLowerCase().startsWith(text)).forEach((c) => {
     const row = document.createElement('div');
     row.textContent = c;
-    row.addEventListener('click', () => { input.value = c; picked.value = c; results.innerHTML = ''; });
+    row.addEventListener('mousedown', () => { input.value = c; picked.value = c; results.innerHTML = ''; });
     results.appendChild(row);
   });
 });

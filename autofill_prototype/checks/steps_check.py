@@ -67,6 +67,60 @@ def check_scene(browser, scene):
     return result
 
 
+FORM_URL = "https://careers.acme.example.test/job_app?for=acme&token=1"
+THANKS_URL = "https://careers.acme.example.test/job_app/confirmation?for=acme&token=1"
+
+
+def check_thanks_page(browser):
+    """The site sends the application and moves to a thank-you page at another address: the answers
+    are still saved for good, under the key the form had."""
+    page = browser.new_page()
+    page.set_default_timeout(TIMEOUT_MS)
+    errors, drafts = [], []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+
+    def serve(route):
+        url = route.request.url
+        if url == FORM_URL:
+            route.fulfill(path=os.path.join(HERE, "pages", "steps.html"), content_type="text/html; charset=utf-8")
+        elif url == THANKS_URL:
+            route.fulfill(body="<!doctype html><title>Thank you</title><h1>Thank you for applying.</h1>",
+                          content_type="text/html; charset=utf-8")
+        elif url.endswith(FAKE_API):
+            route.fulfill(status=200, body="{}", content_type="application/json")
+        else:
+            route.abort()
+
+    def server(message):
+        if message["type"] == "AUTOFILL_DRAFT":
+            drafts.append({"submitted": message["submitted"], "key": message["key"]})
+            return {"count": len(message["answers"]), "queued": False}
+        return {"fields": []}
+
+    page.route("**/*", serve)
+    page.expose_function("__server", server)
+    page.add_init_script(CHROME_STUB)
+    page.add_init_script("sessionStorage.setItem('jco-fill-on', 'yes')")
+    page.goto(FORM_URL)
+    config = manifest_scripts(0)
+    inject(page, config["js"], config.get("css", []))
+    inject(page, [manifest_scripts(2)["js"][0]])
+    page.add_style_tag(content="#jco-fill-panel { pointer-events: none !important; }")
+    for box, value in ANSWERS.items():
+        page.fill("#" + box, value)
+    page.wait_for_timeout(QUIET_MS)
+    drafts.clear()
+    page.click("#submit-leave")
+    page.wait_for_url(THANKS_URL)
+    inject(page, config["js"], config.get("css", []))   # the extension runs again on the new page
+    page.wait_for_timeout(QUIET_MS * 2)
+    form_key = next((d["key"] for d in drafts if not d["submitted"]), None)
+    saved = [d["key"] for d in drafts if d["submitted"]]
+    page.close()
+    return {"saved_for_good_once": len(saved) == 1, "under_the_form_key": saved == [form_key] and form_key is not None,
+            "page_errors": errors}
+
+
 WORKDAY = "https://acme.wd1.myworkdayjobs.com/wday"
 APP = "1cf12ae35be590020cc80a6df92c0000"
 # what Workday sent after a click (as the click log lists it) -> what the extension must decide
@@ -149,6 +203,7 @@ def check_site_calls(browser, cases):
 
 def run_steps(browser):
     result = {scene: check_scene(browser, scene) for scene in SCENES}
+    result["thank-you-page"] = check_thanks_page(browser)
     result["workday-calls"] = check_site_calls(browser, WORKDAY_CALLS)
     result["oracle-calls"] = check_site_calls(browser, ORACLE_CALLS)
     result["greenhouse-calls"] = check_site_calls(browser, GREENHOUSE_CALLS)
