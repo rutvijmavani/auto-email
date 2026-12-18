@@ -36,20 +36,24 @@
     window.__fillRunning = true;   // field_scan.js must not open dropdowns meanwhile
     F.showStatus(panel, report, '', 'Filling... (new questions take about a second each)');
     const run = F.fillLog.begin();
+    F.log('fill', `Fill clicked: ${F.fields().length} boxes seen, resume ${F.resume ? 'chosen' : 'not chosen'}, frame ${window.top === window ? 'top' : 'inner'}, path ${location.pathname}`);
     try {
       await F.waitFor(() => !window.__fieldScanReading);
       const results = await F.fillAll();
       F.fillLog.end(run, results);
       const failed = results.filter((r) => r.problem);
       const filled = results.filter((r) => !r.problem);
-      const shape = failed.filter((r) => F.why.isShape(r.problem));
+      F.log('fill', `finished in ${Math.round(performance.now() - run.started)} ms (server wait ${Math.round(run.clock.ms)} ms): ${filled.length} done, ${failed.length} left`
+        + ` || ${F.describeResults(results).join(' | ')}`, failed.length ? 'warn' : 'info');
+      const shape = failed.filter((r) => r.crashed || F.why.isShape(r.problem));
       if (shape.length) F.reportUnknown({ what: `fill: ${shape.length} not understood`, labels: shape.map((r) => r.safe || r.label),
-        problems: shape.map((r) => ({ label: r.safe || r.label, problem: r.problem })) });
+        problems: shape.map((r) => ({ label: r.safe || r.label, problem: r.problem, evidence: r.evidence })) });
       F.showStatus(panel, report, '', [`Filled ${filled.length}: ${filled.map((r) => r.label).join(', ')}`,
         ...filled.filter((r) => r.how === 'consent').map((r) => `CONSENT given: ${r.label.slice(0, 90)}`),
         ...filled.filter((r) => r.how && r.how !== 'consent').map((r) => `CHECK ${r.label}\n  ${r.how}`),
         `Left for you ${failed.length}:`, ...failed.map((r) => `- ${r.label}: ${r.problem}`)].join('\n'));
     } catch (e) {
+      F.log('fill', `Fill stopped: ${F.safeText(e.message)} | ${F.safeText(e.stack).slice(0, 300)}`, 'error');
       F.showStatus(panel, report, 'bad', F.problemText(e, 'Fill stopped'));
     } finally {
       window.__fillRunning = false;

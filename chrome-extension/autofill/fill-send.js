@@ -53,7 +53,14 @@ function sendFills() {
       const response = await _postFills(token, batch.map((item) => item.row));
       // A 400 says the message itself is wrong: sending it again would block every later fill.
       if (!response.ok && response.status !== 400) return;
-      await _inTurn(() => _fillOutboxRemove(batch.map((item) => item.row.fill_id)));
+      // Remove only what the VM says it took (the first `taken` fills); a 400 takes the whole batch off.
+      let taken = batch.length;
+      if (response.ok) {
+        const answer = await response.json().catch(() => ({}));
+        taken = Number.isInteger(answer.taken) ? Math.min(answer.taken, batch.length) : batch.length;
+        if (taken <= 0) return;   // nothing taken: try again later
+      }
+      await _inTurn(() => _fillOutboxRemove(batch.slice(0, taken).map((item) => item.row.fill_id)));
     }
   })().catch(() => {}).finally(() => { _fillSending = null; });
   return _fillSending;

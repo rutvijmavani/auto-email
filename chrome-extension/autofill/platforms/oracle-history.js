@@ -17,10 +17,15 @@
   let before = null;   // the page's boxes just before "Add" was pressed
   let opened = null;   // the form that appeared
   const dialog = () => {
-    if (opened?.isConnected && F.visible(opened) && saveIn(opened)) return opened;
-    opened = before ? F.entryForm.since(before, isSave) : null;
-    if (!opened) before = null;   // closed: nothing is open until "Add" is pressed again
-    return opened;
+    // Still open only while a box that came with it is still showing: a form drawn inside the page
+    // keeps its "Add" button after it saves, so that button alone does not say it is open.
+    if (opened?.isConnected && F.visible(opened) && saveIn(opened) && before && F.entryForm.hasNewBox(opened, before)) return opened;
+    const found = before ? F.entryForm.since(before, isSave) : null;
+    if (found) { opened = found; return found; }
+    // Nothing yet is not "closed": the page draws the form a moment after "Add" is pressed, and the
+    // snapshot must wait for it. Only a form that was open and is gone ends the wait.
+    if (opened) { opened = null; before = null; }
+    return null;
   };
 
   const skips = (el) => Boolean(dialog()?.contains(el));

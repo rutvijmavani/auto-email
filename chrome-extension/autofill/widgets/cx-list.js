@@ -9,10 +9,7 @@
   // open, and not still loading: its items (possibly none) are what it has to offer
   const answered = (el) => isOpen(el) && listOf(el) && listOf(el).getAttribute('aria-busy') !== 'true';
 
-  // The page may act on a press rather than a click: send the whole tap.
-  const tap = (node) => ['mousedown', 'mouseup', 'click'].forEach((type) => node.dispatchEvent(
-    new MouseEvent(type, { bubbles: true, cancelable: true }),
-  ));
+  const tap = F.tap;
 
   // kind: { items: css selector of one item, picked(el, wanted, items): does the page now show the pick?,
   //         pickShowsInBox: the pick is the box's own text (single list) or shows elsewhere (multiple list),

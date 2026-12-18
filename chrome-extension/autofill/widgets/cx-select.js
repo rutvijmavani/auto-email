@@ -13,7 +13,8 @@
     read: (el) => el.value,
     fill: F.cxPicker({
       items: AUTOFILL_CX_ITEMS,
-      picked: (el, wanted) => F.norm(el.value) === wanted,
+      // a list of places ("Boston, Suffolk, MA") keeps only the first part of the pick in the box
+      picked: (el, wanted) => F.norm(el.value) === wanted || (!!el.value && F.norm(el.value) === F.leadOf(wanted)),
       pickShowsInBox: true,
     }),
   });

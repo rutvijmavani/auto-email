@@ -168,6 +168,7 @@
       if (!interrupted && focused?.isConnected) focused.focus?.({ preventScroll: true });
     }
     status = `Read choices for ${done} of ${targets.length} dropdown(s).${problem}`;
+    F.log('scan', `step "${step}": ${status}`, problem ? 'warn' : 'info');
     await rescan(true);
   }
 
@@ -179,7 +180,7 @@
       const pending = S.unread(current).some((f) => !attempted.has(`${current.report.step}|${f.key}`));
       if (!pending) return;
       if (Date.now() - lastInput < AUTOFILL_IDLE_MS || S.openLists().length) { scheduleAutoRead(); return; }
-      readChoices().catch((e) => console.warn('reading choices failed:', e.message));
+      readChoices().catch((e) => { console.warn('reading choices failed:', e.message); F.log('scan', `reading choices failed: ${F.safeText(e.message)}`, 'error'); });
     }, AUTOFILL_IDLE_MS);
   };
 
@@ -190,7 +191,7 @@
     interrupted = true;
     if (type === 'wheel') return;
     // Scan before the click takes effect: "Next" may remove the page with the last typed value.
-    if (type === 'pointerdown') rescan(false).catch((e) => console.warn('field scan failed:', e.message));
+    if (type === 'pointerdown') rescan(false).catch((e) => { console.warn('field scan failed:', e.message); F.log('scan', `field scan failed: ${F.safeText(e.message)}`, 'error'); });
     S.noteEdit();
   }, { capture: true, passive: true }));
 
@@ -204,7 +205,7 @@
     const delay = Math.max(0, Math.min(AUTOFILL_SCAN_SETTLE_MS, firstChange + AUTOFILL_SCAN_MAX_WAIT_MS - now));
     timer = setTimeout(() => {
       firstChange = 0;
-      rescan(false).catch((e) => console.warn('field scan failed:', e.message));
+      rescan(false).catch((e) => { console.warn('field scan failed:', e.message); F.log('scan', `field scan failed: ${F.safeText(e.message)}`, 'error'); });
     }, delay);
   };
 

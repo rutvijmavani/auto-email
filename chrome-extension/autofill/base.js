@@ -45,13 +45,29 @@ window.JcoFill = window.JcoFill || { widgets: [], platforms: [] };
   // The background worker talks to the local server; a web page cannot.
   // F.askClock: while set, the time spent waiting here is added to it (fill-log.js reads it).
   F.askClock = null;
+  const askOnce = (path, body) => new Promise((resolve, reject) => {
+    chrome.runtime.sendMessage({ type: 'AUTOFILL', path, body }, reply(resolve, reject, 'the autofill server'));
+  });
+  // The extension's background worker sleeps and restarts; a message that meets it then is dropped with
+  // "message channel closed" or "Receiving end does not exist". Nothing reached the server, so ask again once.
+  const workerDropped = (e) => /message channel closed|Receiving end does not exist/i.test(e.message);
   F.ask = (path, body) => {
     const clock = F.askClock;
     const started = performance.now();
-    return new Promise((resolve, reject) => {
-      chrome.runtime.sendMessage({ type: 'AUTOFILL', path, body }, reply(resolve, reject, 'the autofill server'));
-    }).finally(() => { if (clock) clock.ms += performance.now() - started; });
+    return askOnce(path, body)
+      .catch(async (e) => {
+        if (!workerDropped(e)) throw e;
+        await F.sleep(AUTOFILL_ASK_RETRY_MS);
+        return askOnce(path, body);
+      })
+      .finally(() => { if (clock) clock.ms += performance.now() - started; });
   };
+  // One line in the server's log, so no step happens unseen. Never an answer: only what was done and why
+  // it stopped. level: 'info' (default), 'warn' or 'error'. Fire and forget: it must never get in the way.
+  F.log = (where, what, level = 'info') => {
+    askOnce('/log', { where, what: String(what), level, host: location.hostname }).catch(() => {});
+  };
+
   // Drafts live in the background worker. Sent at once, so a click that leaves the page still gets
   // its message out.
   F.send = (message) => new Promise((resolve, reject) => {
@@ -81,11 +97,17 @@ window.JcoFill = window.JcoFill || { widgets: [], platforms: [] };
   F.setText = (el, value) => {
     const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
     Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, value);
+    F.evidence.typed(el, value);
     F.announce(el);
   };
 
   F.press = (el, key, keyCode) => ['keydown', 'keyup'].forEach((type) => el.dispatchEvent(
     new KeyboardEvent(type, { key, code: key, keyCode, which: keyCode, bubbles: true, cancelable: true }),
+  ));
+
+  // A whole tap on a node: a page may act on the press (mousedown) and not on the click.
+  F.tap = (node) => ['mousedown', 'mouseup', 'click'].forEach((type) => node.dispatchEvent(
+    new MouseEvent(type, { bubbles: true, cancelable: true }),
   ));
 
   // A click on the empty page itself (never on a control): lets any open pop-up list close.
@@ -97,10 +119,17 @@ window.JcoFill = window.JcoFill || { widgets: [], platforms: [] };
   F.same = (el, shown, wanted) => (el.type === 'tel'
     ? shown.replace(/\D/g, '') === wanted.replace(/\D/g, '') : F.norm(shown).startsWith(F.norm(wanted)));
 
-  // Exact option first; otherwise the only option that starts with the wanted text.
+  // The first part of a choice written as "Boston, Suffolk, MA" or "02108, Boston": what a box keeps after a pick.
+  F.leadOf = (text) => F.norm(String(text).split(',')[0]);
+
+  // Exact option first; then the only option whose first part is the wanted text; otherwise the only
+  // option that starts with it.
   F.matchOption = (options, wanted) => {
+    F.evidence.looked(options);
     const exact = options.find((o) => F.norm(o.textContent) === wanted);
     if (exact) return exact;
+    const leading = options.filter((o) => F.leadOf(o.textContent) === wanted);
+    if (leading.length === 1) return leading[0];
     const starting = options.filter((o) => F.norm(o.textContent).startsWith(wanted));
     return starting.length === 1 ? starting[0] : null;
   };
@@ -109,6 +138,7 @@ window.JcoFill = window.JcoFill || { widgets: [], platforms: [] };
   // choose "Not applicable".
   // choose: asked when no option has the wanted text; gives back one option's text, or nothing.
   F.pickOption = async (options, names, choose) => {
+    F.evidence.looked(options);
     const starting = (name) => {
       const found = options.filter((o) => F.norm(o.textContent).startsWith(name)
         && !/[a-z0-9]/.test(F.norm(o.textContent).charAt(name.length)));

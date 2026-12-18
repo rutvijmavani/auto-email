@@ -10,15 +10,21 @@
   const boxesNow = () => [...document.querySelectorAll(BOXES)]
     .filter((el) => el.type !== 'hidden' && !el.closest(F.OUR_PANELS));
 
+  // A box counts once you could see it (a form a page keeps hidden until "Add" is not "already there").
+  const shown = (el) => el.type === 'checkbox' || F.visible(el);
+
   const holdsSave = (part, isSave) => [...part.querySelectorAll(CLICKABLE)].some((b) => isSave(b) && F.visible(b));
 
   F.entryForm = {
-    snapshot: () => new Set(boxesNow()),
+    snapshot: () => new Set(boxesNow().filter(shown)),
+
+    // True while the form still shows a box that was not on the page before "Add" was pressed.
+    hasNewBox: (form, shot) => boxesNow().some((el) => form.contains(el) && !shot.has(el) && shown(el)),
 
     // The form is the nearest part of the page that holds every new box and a Save button. A part
     // that also holds a box that was already there is the page itself, not the form.
     since(shot, isSave) {
-      const fresh = boxesNow().filter((el) => !shot.has(el) && (el.type === 'checkbox' || F.visible(el)));
+      const fresh = boxesNow().filter((el) => !shot.has(el) && shown(el));
       if (!fresh.length) return null;
       for (let part = fresh[0].parentElement; part && part !== document.body; part = part.parentElement) {
         if (boxesNow().some((el) => shot.has(el) && part.contains(el))) return null;
