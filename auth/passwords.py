@@ -33,6 +33,17 @@ def verify_password(password, stored):
         return False
 
 
+_dummy_hash = None
+
+
+def _dummy():
+    """A valid hash made once and kept, so an unknown email costs one derivation, like a wrong password."""
+    global _dummy_hash
+    if _dummy_hash is None:
+        _dummy_hash = hash_password("x")
+    return _dummy_hash
+
+
 def spend_the_same_time(password):
     """Used when the email is unknown, so "no such email" and "wrong password" take equally long."""
-    verify_password(password, hash_password("x"))
+    verify_password(password, _dummy())

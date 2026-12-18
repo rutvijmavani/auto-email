@@ -31,6 +31,8 @@ def _text(value, what):
         return ""
     if not isinstance(value, str):
         raise AuthError("The %s must be text." % what)
+    if "\x00" in value:   # the database's text type cannot hold NUL: refuse it here, not as a 500
+        raise AuthError("The %s has a character that cannot be saved." % what)
     try:
         value.encode("utf-8")   # a lone surrogate (valid in JSON) cannot be stored or hashed: refuse it here, not as a 500
     except UnicodeEncodeError:

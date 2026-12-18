@@ -19,15 +19,19 @@ _MS_PER_DAY = 86_400_000
 _MS_PER_MINUTE = 60_000
 
 
+INTEGER_MAX = 2_147_483_647   # the largest value the database's integer column holds
+
+
 def _whole(value):
     """A whole number of 0 or more, else None."""
     return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
 
 
 def _number(value):
-    """A count or a time span: a whole number from 0 up to the largest allowed, else None."""
+    """A count or a time span: a whole number from 0 up to the largest allowed (and never above what the
+    database's integer column holds, whatever the setting says), else None."""
     value = _whole(value)
-    return value if value is not None and value <= AUTOFILL_FILL_LOG_MAX_NUMBER else None
+    return value if value is not None and value <= min(AUTOFILL_FILL_LOG_MAX_NUMBER, INTEGER_MAX) else None
 
 
 def _click_time_ok(created_ms, now_ms):

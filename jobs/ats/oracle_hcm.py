@@ -9,6 +9,9 @@ import html
 import json
 import logging
 from datetime import datetime
+
+import requests
+
 from config import ORACLE_HCM_MAX_PAGES
 from jobs.ats.base import fetch_json
 from jobs.utils import clean_html
@@ -390,7 +393,11 @@ def fetch_job_detail(job):
     if not url:
         return job
 
-    data  = fetch_json(url, platform="oracle_hcm")
+    try:
+        data = fetch_json(url, platform="oracle_hcm")
+    except requests.exceptions.RequestException as e:   # fetch_json handles only timeouts and connection errors
+        logger.warning("oracle_hcm: job detail request failed (%s): %s", url, e)
+        return job
     items = data.get("items") if isinstance(data, dict) else None
     record = items[0] if isinstance(items, list) and items else None
     if not isinstance(record, dict):
