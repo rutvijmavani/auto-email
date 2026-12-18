@@ -1830,10 +1830,13 @@ test it can be read (does not restore anything):
 
 Use the `pg_restore` from the configured tools folder (`PG_BIN_DIR` in the project's `.env`,
 empty = the one on PATH), not whichever one PATH finds first: an older one cannot read a
-newer server's dump. Run it from the project folder on the VM:
+newer server's dump. Run it from the project folder on the VM. The whole remote command is in
+single quotes so PowerShell sends it as it is (it evaluates nothing and removes no quotes); the VM's
+own shell reads `PG_BIN_DIR` from the VM's `.env`. With a folder set it runs `<folder>/pg_restore`;
+with none set it runs plain `pg_restore` from PATH:
 
 ```powershell
-ssh opc@<vm-address> "cd <project-folder> && \"\$(sed -n 's/^PG_BIN_DIR=//p' .env)/pg_restore\" --list /mnt/backups/<newest-file>.dump | head -n 5"
+ssh opc@<vm-address> 'cd <project-folder> && d=$(sed -n s/^PG_BIN_DIR=//p .env); ${d:+$d/}pg_restore --list /mnt/backups/<newest-file>.dump | head -n 5'
 ```
 
 If it is NOT there, find out why, in this order (nothing guessed; each is a thing to look at):
@@ -1983,8 +1986,11 @@ seen: the 15:00 sync and the 01:00 nightly chain on 18; the failing capacity tes
 data is still not explained.
 
 **Step 4. Rollback.** Keep the 13 packages and `/var/lib/pgsql/data` for a week, 13
-switched off. To go back: stop the units, `disable --now postgresql-18`, `enable --now
-postgresql`, start the units. Anything written after the switch is lost unless dumped from
+switched off. To go back: stop the units, `disable --now postgresql-18`, then undo step 7: point
+the name `postgresql.service` back at Postgres 13 (remove the symlink to `postgresql-18.service`
+so the real 13 unit file is used again; if the units' `After=`/`Wants=` lines were edited instead,
+put those lines back) and run `systemctl daemon-reload`. Only then `enable --now postgresql` (the
+13 server) and start the units. Anything written after the switch is lost unless dumped from
 18 first, so rollback is simple only in the first hours. A dump made by the 18 tools may
 not load into 13.
 
