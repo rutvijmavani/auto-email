@@ -7,6 +7,8 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, ".."))
 
+from request_log import logger  # noqa: E402
+
 
 def send(subject, text):
     """Never raises: a mail that fails must not break the fill. Gives back whether it was sent."""
@@ -14,5 +16,5 @@ def send(subject, text):
         from outreach.report_templates.base import send_report_email
         return send_report_email(subject, "<pre>%s</pre>" % html.escape(text))
     except Exception as e:
-        print("[WARNING] autofill email not sent: %r" % e, flush=True)
+        logger.warning("autofill email not sent: %r", e)
         return False

@@ -136,6 +136,8 @@ def check_fill(browser, name, case):
             seen["unknown"].append({"what": body["what"], "labels": body["labels"], "problems": body["problems"],
                                     "boxes": len(structure.get("boxes", [])), "buttons": len(structure.get("buttons", []))})
             return {"new": True}
+        if message["path"] in ("/step", "/log"):   # lines for the server's log: nothing to answer
+            return {"ok": True}
         seen["company"].add(body.get("company", ""))
         if message["path"] == "/history":
             return case["history"]

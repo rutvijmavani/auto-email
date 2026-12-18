@@ -10,12 +10,14 @@ import json
 import os
 import threading
 
+from request_log import logger
 from tables import DATA
 
 FILE = os.path.join(DATA, "unknowns.jsonl")
 LABELS_MAX = 12
 TEXT_MAX = 200
 PROBLEMS_MAX = 40
+EVIDENCE_CHOICES_MAX = 12   # choices kept per failure (the extension sends fewer)
 STRUCTURE_MAX = 60000   # characters of the page structure kept; a longer one is cut off, not refused
 EMAIL_ITEMS_MAX = 40    # boxes and buttons listed in the email (the file has them all)
 
@@ -27,10 +29,57 @@ def _clean(body):
         "path": text(body.get("path")),
         "what": text(body.get("what")),
         "labels": [text(label) for label in (body.get("labels") or [])[:LABELS_MAX]],
-        "problems": [{"label": text(p.get("label")), "problem": text(p.get("problem"))}
+        "problems": [{"label": text(p.get("label")), "problem": text(p.get("problem")),
+                      "evidence": _evidence(p.get("evidence"))}
                      for p in (body.get("problems") or [])[:PROBLEMS_MAX] if isinstance(p, dict)],
         "structure": _structure(body.get("structure")),
     }
+
+
+def _number(value):
+    return value if isinstance(value, int) and not isinstance(value, bool) else 0
+
+
+def _evidence(value):
+    """What the page showed when a box failed (extension evidence.js), as plain fields: kept as sent.
+
+    Fixed shape, so each field can become a column when this moves to Postgres:
+      box, open, busy (text); box_chars_now, typed_chars, lookups, empty_lookups (numbers);
+      seen = {total, box_chars, choices: [{text, is}]} or None, with is = "", "same", "start", "first part".
+    Lengths and the page's own choices only, never an answer.
+    """
+    if not isinstance(value, dict):
+        return None
+    text = lambda v: str(v or "")[:TEXT_MAX]
+    seen = value.get("seen")
+    if isinstance(seen, dict):
+        seen = {"total": _number(seen.get("total")), "box_chars": _number(seen.get("boxChars")),
+                "choices": [{"text": text(c.get("text")), "is": text(c.get("is"))}
+                            for c in (seen.get("choices") or [])[:EVIDENCE_CHOICES_MAX] if isinstance(c, dict)]}
+    else:
+        seen = None
+    return {"box": text(value.get("box")), "open": text(value.get("open")), "busy": text(value.get("busy")),
+            "box_chars_now": _number(value.get("boxCharsNow")), "typed_chars": _number(value.get("typedChars")),
+            "lookups": _number(value.get("lookups")), "empty_lookups": _number(value.get("emptyLookups")),
+            "seen": seen}
+
+
+def evidence_text(e):
+    """The evidence as one readable line (the email and the server log)."""
+    if not e:
+        return ""
+    parts = ["box %s, %d chars now" % (e["box"], e["box_chars_now"]), "typed %d chars" % e["typed_chars"],
+             "%d looks at the list (%d empty)" % (e["lookups"], e["empty_lookups"])]
+    if e["open"] or e["busy"]:
+        parts.append("list open=%s busy=%s" % (e["open"] or "?", e["busy"] or "?"))
+    seen = e["seen"]
+    if seen:
+        listed = " ; ".join("%d. %s%s" % (i + 1, c["text"], " [box = %s]" % c["is"] if c["is"] else "")
+                            for i, c in enumerate(seen["choices"]))
+        parts.append("last choices seen (%d, box %d chars then): %s" % (seen["total"], seen["box_chars"], listed))
+    else:
+        parts.append("no choices were ever seen")
+    return " | ".join(parts)
 
 
 def _structure(value):
@@ -76,7 +125,11 @@ def email_text(record):
         "Boxes named: %s" % (", ".join(record["labels"]) or "none"),
     ]
     if record.get("problems"):
-        lines += ["", "Left for you:"] + ["  - %s: %s" % (p["label"], p["problem"]) for p in record["problems"]]
+        lines += ["", "Left for you:"]
+        for p in record["problems"]:
+            lines.append("  - %s: %s" % (p["label"], p["problem"]))
+            if p.get("evidence"):
+                lines.append("      the page showed: %s" % evidence_text(p["evidence"]))
     if boxes:
         lines += ["", "Boxes on the page (%d):" % len(boxes)] + [_box_line(b) for b in boxes[:EMAIL_ITEMS_MAX]]
     if buttons:
@@ -109,7 +162,11 @@ class Unknowns:
             with open(self.path, "a", encoding="utf-8") as f:
                 f.write(json.dumps(record) + "\n")
             self.seen.add(record["signature"])
+        logger.info("new page shape on %s (%s): kept in %s, emailing", record["host"], record["what"], self.path)
         # the email is slow and may fail: neither may hold up the fill
-        threading.Thread(target=self.notify, args=("Autofill: new page shape on %s" % record["host"], email_text(record)),
-                         daemon=True).start()
+        threading.Thread(target=self._email, args=(record,), daemon=True).start()
         return True
+
+    def _email(self, record):
+        sent = self.notify("Autofill: new page shape on %s" % record["host"], email_text(record))
+        logger.info("email about the page shape on %s: %s", record["host"], "sent" if sent else "NOT sent (see the warning above)")

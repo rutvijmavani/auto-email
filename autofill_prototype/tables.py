@@ -10,6 +10,7 @@ import os
 import re
 
 import derived
+import seed_wordings
 from profile_defaults import DEFAULTS
 from monitor import add_event, zero_row
 from profile_file import LISTS, read_origins, read_profile, write_origins, write_profile
@@ -156,6 +157,8 @@ class Store:
         self.learned = self.storage.read_learned()
         # facts with their own name; two of them are never joined
         self.fields = {k for k in self.profile if k not in LISTS and question_number(k) is None}
+        if seed_wordings.apply(self.learned, lambda r: r in self.profile, lambda r: bool(self.profile.get(r))):
+            self.storage.write_learned(self.learned)
         self.root_of = {}
         self.texts = {}
         self.suspended = set()   # wordings whose link is stopped until the admin decides (4.3)
@@ -229,6 +232,7 @@ class Store:
         for r in self.learned:
             if r["root"] == drop:
                 r["root"] = keep
+                self.root_of[r["wording"].lower()] = keep
         self.set_value(drop, "")
         self.set_value(keep, "" if clash else va or vb)
         self.save_learned()

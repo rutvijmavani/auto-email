@@ -72,6 +72,8 @@ _LONG_RUNNING_COMMANDS = frozenset({
     # WL/F-WDLOG: always-on daemons that used to write <name>_<start date>.log forever.
     "watchdog", "manager", "h1b_llm_worker", "llama_server_wrapper",
     "mobile_relay_drain_worker", "detail_drainer", "tunnel_manager",
+    "autofill_server",   # the local autofill server stays up for days: logs/autofill_server.log
+    "autofill_pc_server",   # the VM's receiver of that server's lines: logs/autofill_pc_server.log
 })
 
 # Subset of _LONG_RUNNING_COMMANDS that get extended retention (LOG_RETENTION_WORKER_DAYS).

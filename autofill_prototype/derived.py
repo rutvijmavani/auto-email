@@ -2,6 +2,7 @@
 
   derived_latest_company   the employer of the first (most recent) job
   derived_latest_title     the title of that job
+  derived_full_name        first name and last name together
   derived_job_count        how many jobs are listed
   derived_highest_degree   the highest degree among the schools (levels come from config)
 
@@ -48,7 +49,14 @@ def _highest_degree(profile):
     return best
 
 
+def _full_name(profile):
+    """First and last name, both or nothing."""
+    parts = [str(profile.get(k) or "").strip() for k in ("first_name", "last_name")]
+    return " ".join(parts) if all(parts) else ""
+
+
 RULES = {
+    PREFIX + "full_name": _full_name,
     PREFIX + "latest_company": lambda p: _latest(p, "employer", "company"),
     PREFIX + "latest_title": lambda p: _latest(p, "title"),
     PREFIX + "job_count": lambda p: str(len(_entries(p, "jobs"))),
