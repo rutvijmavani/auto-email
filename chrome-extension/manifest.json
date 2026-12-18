@@ -28,6 +28,8 @@
       "js": [
         "autofill/settings.js",
         "autofill/base.js",
+        "autofill/evidence.js",
+        "autofill/trace.js",
         "autofill/reasons.js",
         "autofill/rules.js",
         "autofill/widgets/yes-no.js",

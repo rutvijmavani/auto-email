@@ -4,9 +4,7 @@
   const isMine = (el) => el.tagName === 'A' && el.id.endsWith(SUFFIX) && el.getAttribute('role') === 'combobox';
   const panelOf = (el) => document.getElementById(`${el.id}_ctnr`);
   const isOpen = (el) => el.getAttribute('aria-expanded') === 'true';
-  const press = (node) => ['mousedown', 'mouseup', 'click'].forEach((type) => node.dispatchEvent(
-    new MouseEvent(type, { bubbles: true, cancelable: true }),
-  ));
+  const press = F.tap;
 
   const read = (el) => {
     const text = F.clean(el.querySelector('.dropdown-text')?.textContent);

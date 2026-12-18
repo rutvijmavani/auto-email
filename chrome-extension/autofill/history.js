@@ -152,9 +152,15 @@
     let stopped = '';   // why pressing "Add" ended before every saved entry was in
     while (rest.length) {
       const add = addFor ? named() : addControl(readBlocks(), kind);
-      if (!add) { stopped = F.why.noAddFound; break; }
+      if (!add) {
+        stopped = F.why.noAddFound;
+        F.log('history', `${kind}: no "Add" control found (${rest.length} entries still to enter, ${ofKind().length} blocks of this kind)`, 'warn');
+        break;
+      }
       const before = ofKind().length;
       extras.beforeAdd?.();   // the platform notes the page as it is, to see what pressing "Add" brings
+      F.log('history', `${kind}: pressing "${F.clean(add.innerText || add.value || add.getAttribute('aria-label')).slice(0, 40)}" `
+        + `<${add.tagName.toLowerCase()}>; ${before} blocks of this kind now, ${rest.length} entries still to enter`);
       add.click();
       // counted, not told apart by element: a page may redraw the old blocks too
       const made = await F.waitFor(() => {
@@ -164,8 +170,11 @@
       if (!made) {
         // what could be read after the press, so a miss can be traced from the panel alone
         stopped = F.why.addDidNothing(readBlocks().flat().map((box) => box.label).slice(0, 6).join(', '));
+        F.log('history', `${kind}: "Add" was pressed but no new empty block appeared within ${AUTOFILL_BLOCK_WAIT_MS} ms `
+          + `(blocks of this kind ${before} -> ${ofKind().length}, boxes readable: ${readBlocks().flat().length})`, 'warn');
         break;
       }
+      F.log('history', `${kind}: a new block appeared (${before} -> ${ofKind().length} blocks)`);
       lines.push(...await fillBlock(kind, { ...made, entry: rest.shift() }, extras));
     }
     return { lines, stopped };
@@ -209,6 +218,7 @@
     if (!blocks.length && !open.length) return [];
     const lines = [];
     const kinds = blocks.map(kindOf);
+    F.log('history', `starting: ${blocks.length} blocks read (${kinds.map((k) => k || '?').join(',')}), sections with an Add: ${open.join(',') || 'none'}`);
     try {
       const history = await F.ask('/history', {});
       history.bad_dates.forEach((text) => lines.push({ label: 'Saved dates', problem: F.why.badDate(text) }));
@@ -219,6 +229,7 @@
         }
       }
     } catch (e) {
+      F.log('history', `work history / education stopped: ${F.safeText(e.message)} | ${F.safeText(e.stack).slice(0, 300)}`, 'error');
       lines.push({ label: 'Work history and education', problem: e.message });
     }
     if (kinds.some((kind) => !kind)) lines.push({ label: 'Other repeating entries', problem: F.why.otherEntries });

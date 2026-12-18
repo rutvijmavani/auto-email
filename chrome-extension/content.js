@@ -13,6 +13,14 @@
   // by the next "Save Job" form: the page after a Submit names no job.
   let _submittedJob = window.__jobCaptureJob || null;
 
+  // One line in the autofill server's log (through the background worker), so the popup's steps are seen.
+  function _log(what, level = 'info') {
+    try {
+      chrome.runtime.sendMessage({ type: 'AUTOFILL', path: '/log',
+        body: { where: 'popup (page)', what, level, host: location.hostname } }, () => void chrome.runtime.lastError);
+    } catch (_) { /* the extension was reloaded: nothing to tell */ }
+  }
+
   // ── Utilities ──────────────────────────────────────────────────────────────
 
   function titleCase(str) {
@@ -629,8 +637,9 @@
     const company = job ? job.company || '' : extractCompany();
     const url     = job?.url || window.location.href;
     const decision = job?.decision || null;
+    _log(`building the popup (${job ? 'after a submit' : 'opened by hand'})`);
     Account.current().then((account) => {
-      if (!account) { _showSignIn('sign-in'); return; }
+      if (!account) { _log('not signed in: showing the sign-in form instead', 'warn'); _showSignIn('sign-in'); return; }
       const overlay    = document.createElement('div');
       overlay.id       = OVERLAY_ID;
       overlay.innerHTML = buildOverlayHTML(title, company, url, account.user);
@@ -645,10 +654,11 @@
       );
       overlay.querySelector('.jco-submit').addEventListener('click', () => handleSubmit(overlay, decision));
       overlay.querySelector('.jco-switch').addEventListener('click', () => _switchToWatchlistForm());
+      _log('popup is on the page');
       if (job) showBanner(overlay, 'Application sent. Check the company and title, then add it to the pipeline.', 'success');
       else if (lowConfidence) showBanner(overlay, "Couldn't confirm this is a job page — verify details before saving.", 'duplicate');
       overlay.querySelector('input:not([readonly])')?.focus();
-    });
+    }).catch((e) => _log(`the popup could not be built: ${e.message}`, 'error'));
   }
 
   // Sign-in / sign-up form. On success the job form opens (it reads the new sign-in itself).
@@ -742,6 +752,7 @@
       return; // keep watchlist overlay open
     }
 
+    if (overlay) _log('the page changed its address: the popup was taken down');
     removeOverlay();
     armTimer();
   }
@@ -785,6 +796,7 @@
   chrome.runtime.onMessage.addListener((msg) => {
     if (msg.type === 'SHOW_OVERLAY') showOverlay();
     if (msg.type === 'SHOW_SUBMITTED_JOB') {
+      _log('the popup request reached this page');
       _submittedJob = msg.job || {};
       document.getElementById(OVERLAY_ID)?.remove();
       _showJobForm();

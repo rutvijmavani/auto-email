@@ -9,15 +9,22 @@
   // The list answers to what was typed: the full name first, then only the city before the first comma.
   const searches = (names) => [...new Set(names.flatMap((name) => [name, name.split(',')[0].trim()]))].filter(Boolean);
 
+  // Lever searches on a key press, not on a changed value: the text is set, then a key of it is pressed.
+  const type = (el, text) => {
+    F.setText(el, text);
+    F.press(el, text.slice(-1), text.toUpperCase().charCodeAt(text.length - 1));
+  };
+
   const fill = async (el, { names, choose }) => {
+    if (!names) return F.noOptionLike(names);   // no saved answer: a search box has no one choice to take
     let problem = F.noOptionLike(names);
     el.focus();
     for (const text of searches(names)) {
-      F.setText(el, text);
+      type(el, text);
       const options = await F.waitFor(() => (results(el).length ? results(el) : null));
       const option = options && await F.pickOption(options, names, choose);
       if (!option) continue;
-      option.click();
+      F.tap(option);   // Lever sets the hidden box on the press (mousedown); a bare click does nothing
       problem = await F.waitFor(() => picked(el)) ? '' : F.why.notKept;
       break;
     }
