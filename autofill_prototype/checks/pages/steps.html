@@ -12,6 +12,7 @@
     <button type="button" id="submit-gone">Finish</button>
     <button type="button" id="submit-lock">Send it</button>
     <button type="button" id="submit-note">Go</button>
+    <button type="button" id="submit-leave">Apply now</button>
     <button type="button" id="blocked">Done</button>
     <button type="button" id="vanish">Close</button>
     <button type="button" id="analytics">Wrap up</button>
@@ -36,6 +37,9 @@
       form.querySelectorAll('input').forEach((i) => { i.disabled = true; }); },
     'submit-note': async () => { await post('/api/apply', values());
       form.insertAdjacentHTML('beforeend', '<div class="success">Your application was received</div>'); },
+    // the site sends the application, then moves to its own thank-you page (another path, a new page load)
+    'submit-leave': async () => { await post('/api/apply', values());
+      location.assign('/job_app/confirmation' + location.search); },
     blocked: () => { form.insertAdjacentHTML('beforeend', '<div class="error">Email is required</div>'); },
     vanish: () => { form.innerHTML = '<p>Closed.</p>'; },
     analytics: async () => { await post('/api/ping', '{"event":"click"}'); form.innerHTML = '<p>Bye.</p>'; },

@@ -469,6 +469,11 @@
   "page_errors": [],
   "saved_for_good": true
  },
+ "thank-you-page": {
+  "page_errors": [],
+  "saved_for_good_once": true,
+  "under_the_form_key": true
+ },
  "vanish": {
   "judged": [
    "unsure"

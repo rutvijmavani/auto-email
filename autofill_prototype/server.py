@@ -13,13 +13,17 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from company_model import CompanyReader
 from company_pick import choose, tally
 from company_settings import VERSION as COMPANY_MODEL_VERSION
+import request_log
 from history import read_history
+import log_ship
+from logger import LOG_DIR, init_logging
 from matching import Matcher
 from notify import send
 from tables import DATA
 from unknowns import Unknowns
 
 PORT = int(os.environ.get("AUTOFILL_PORT", "5055"))
+ROUTES = ("/fill", "/save", "/choose", "/history", "/company", "/unknown", "/step", "/log")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -48,36 +52,42 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         self.reply(200 if self.allowed() else 403, {"ok": self.allowed()})
 
+    def run(self, body):
+        """The answer to one request (the part that differs per route)."""
+        if self.path == "/unknown":   # its own lock inside; a fill must not wait for it
+            return {"new": self.unknowns.record(body)}
+        if self.path in ("/step", "/log"):   # only written to the log (request_log.py)
+            return {"ok": True}
+        if self.path == "/company":   # the reader has its own lock: a slow read must not hold up a fill
+            counts = self.reader.count(body.get("text", ""))
+            name, how = choose(body.get("candidates", []), counts, body.get("titles", []))
+            return {"company": name, "how": how, "model_version": COMPANY_MODEL_VERSION,
+                    "candidates": tally(body.get("candidates", []), counts)}
+        with self.lock:
+            if self.path == "/fill":
+                return self.matcher.fill(body.get("company", ""), body["questions"])
+            if self.path == "/history":
+                return read_history(DATA)
+            if self.path == "/choose":
+                return self.matcher.pick(body.get("company", ""), body)
+            return self.matcher.save(body.get("company", ""), body["answers"])
+
     def do_POST(self):
-        if not self.allowed() or self.path not in ("/fill", "/save", "/choose", "/history", "/company", "/unknown"):
+        if not self.allowed() or self.path not in ROUTES:
+            request_log.refused(self.path, self.headers.get("Host"), self.headers.get("Origin"))
             return self.reply(403, {"error": "not allowed"})
         try:
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))))
             started = time.time()
-            if self.path == "/unknown":   # its own lock inside; a fill must not wait for it
-                return self.reply(200, {"new": self.unknowns.record(body)})
-            if self.path == "/company":   # the reader has its own lock: a slow read must not hold up a fill
-                counts = self.reader.count(body.get("text", ""))
-                name, how = choose(body.get("candidates", []), counts, body.get("titles", []))
-                print("/company: %.1f s (%s) picked %r from %r; job titles seen %r"
-                      % (time.time() - started, how, name, body.get("candidates", []), body.get("titles", [])), flush=True)
-                return self.reply(200, {"company": name, "how": how, "model_version": COMPANY_MODEL_VERSION,
-                                        "candidates": tally(body.get("candidates", []), counts)})
-            with self.lock:
-                if self.path == "/fill":
-                    result = self.matcher.fill(body.get("company", ""), body["questions"])
-                elif self.path == "/history":
-                    result = read_history(DATA)
-                elif self.path == "/choose":
-                    result = self.matcher.pick(body.get("company", ""), body)
-                else:
-                    result = self.matcher.save(body.get("company", ""), body["answers"])
-            print("%s: %.1f s" % (self.path, time.time() - started), flush=True)
+            request_log.arrived(self.path, body)
+            result = self.run(body)
+            request_log.done(self.path, body, result, time.time() - started)
             self.reply(200, result)
         except PermissionError as e:
+            request_log.failed(self.path, e)
             self.reply(500, {"error": "close the CSV file in Excel, then try again (%s)" % e.filename})
         except Exception as e:
-            print(repr(e), flush=True)
+            request_log.failed(self.path, e)
             self.reply(500, {"error": repr(e)})
 
     def log_message(self, *args):
@@ -85,10 +95,13 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    init_logging("autofill_server")
     Handler.matcher = Matcher()
     Handler.reader = CompanyReader()
     Handler.unknowns = Unknowns(send)
     # Load the company model now, so the first page does not wait for it (it took over two minutes).
     threading.Thread(target=Handler.reader.count, args=("",), daemon=True).start()
-    print("listening on http://127.0.0.1:%d  (data: %s)" % (PORT, DATA), flush=True)
+    log_ship.start(os.path.join(str(LOG_DIR), "autofill_server.log"), os.path.join(str(DATA), "log_ship_state.json"),
+                   request_log.logger)
+    request_log.logger.info("listening on http://127.0.0.1:%d  (data: %s)", PORT, DATA)
     ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()
