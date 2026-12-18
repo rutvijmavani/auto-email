@@ -3,9 +3,11 @@
 1. Gemma labels the pairs Quora compared (question text only goes to Google, never your answers).
 1b. Every pair that waits for you (Quora against Gemma, and the last check's wrong pairs) is emailed in one email.
 2. Where Quora and Gemma disagree, you are asked. Such a pair is trained only with your answer.
-3. A copy of Quora is trained on the new labels.
-4. The copy is checked against the questions you saved: wrong fills, misses and score change.
-   It is used only if it has no wrong fill and no more misses than the current one.
+3. The candidate Quora (the live one the first time, then the candidate of the last run) is trained on
+   the new labels and kept in the one candidate slot (model_store.py).
+4. The candidate is checked against the LIVE model on the questions you saved: wrong fills, misses and
+   score change. It goes live only if it has no wrong fill and no more misses than the live one; if not,
+   the live model stays and the next run trains on from the candidate.
    The result is one row in the autofill_check_run table (check_run.py), kept for good.
 0. First, wordings the wording monitor suspended (most users changed what they filled) are
    emailed to you and you decide each: same restores the link, different gives it its own answer.
@@ -21,7 +23,6 @@ Run:  <venv python> autofill_prototype/night.py
 import json
 import os
 import re
-import shutil
 import time
 import urllib.error
 import urllib.request
@@ -32,6 +33,7 @@ import torch
 import check_run
 import matching
 import mismatch_report
+import model_store
 import monitor
 import monitor_report
 import notify
@@ -448,17 +450,8 @@ def train_again(scores, pairs):
     tables.save_pair_columns(failed, "learned")
 
 
-def keep_previous(live):
-    """Saved models are the live one and the one before it (design 6): the old live model becomes
-    "<live>.previous", replacing the one before that."""
-    if not os.path.isdir(live):
-        return
-    previous = live + ".previous"
-    shutil.rmtree(previous, ignore_errors=True)
-    os.replace(live, previous)
-
-
 def main():
+    model_store.heal()   # a deleted model's pairs are learned again
     fix_old_marks()
     join_judged_same()
     review_suspended()
@@ -484,7 +477,10 @@ def main():
               for r in todo]
     m = matching.Matcher()
     pairs = check_pairs(m)
-    before = judge(m, pairs)
+    before = judge(m, pairs)   # the live model: the candidate is always judged against it
+    if model_store.has(model_store.CANDIDATE):   # training goes on from the candidate, so no work is lost
+        m.quora = matching.load_quora(model_store.CANDIDATE)
+        print("continuing from the candidate model")
 
     examples = [(r["new"], r["saved"], t) for r, t in zip(todo, target)]
     examples += [(b, a, t) for a, b, t in examples]
@@ -507,20 +503,19 @@ def main():
 
     after = judge(m, pairs)
     used = report(before, after, pairs, m.version)
+    model_store.save_candidate(q)   # pass or fail: the trained work is kept in the one candidate slot
+    for r in todo:
+        r["learned"] = model_store.CANDIDATE_STAMP
+    tables.save_pair_columns(todo, "learned")
     if used:
-        tmp = matching.TRAINED + ".new"
-        q.save_pretrained(tmp)
-        keep_previous(matching.TRAINED)
-        os.replace(tmp, matching.TRAINED)
-        for r in todo:
-            r["learned"] = "yes"
-        tables.save_pair_columns(todo, "learned")
+        model_store.promote()   # the candidate goes live; its pairs get the model's stamp; the slot is empty
     train_again(after, pairs)
     review_failed()  # your answers here are trained the next run
     if used:
-        print("saved. Restart server.py to use the new model. To undo: put %s.previous back as %s" % (matching.TRAINED, matching.TRAINED))
+        print("saved. Restart server.py to use the new model. To undo: reset_training.py previous")
     else:
-        print("NOT used (it has a wrong fill, or more misses than before). Your current model stays.")
+        print("NOT used (it has a wrong fill, or more misses than before). Your current model stays live; "
+              "the trained candidate is kept and the next run trains on from it.")
 
 
 if __name__ == "__main__":
