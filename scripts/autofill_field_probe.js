@@ -39,11 +39,19 @@
     return hit ? { label: hit[1], from: hit[0] } : { label: '', from: 'none' };
   };
 
+  // Opacity does not inherit in the computed style, but a fully transparent ancestor hides the control too.
+  const fadedOut = (el) => {
+    for (let node = el; node && node.nodeType === 1; node = node.parentElement) {
+      if (Number(getComputedStyle(node).opacity) === 0) return true;
+    }
+    return false;
+  };
+
   const visibility = (el) => {
     const style = getComputedStyle(el);
     const box = el.getBoundingClientRect();
     if (style.display === 'none' || style.visibility === 'hidden' || el.closest('[aria-hidden="true"]')) return 'hidden';
-    if (Number(style.opacity) === 0 || box.width < 2 || box.height < 2) return 'invisible';
+    if (fadedOut(el) || box.width < 2 || box.height < 2) return 'invisible';
     return 'visible';
   };
 
