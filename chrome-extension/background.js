@@ -176,9 +176,13 @@ async function _injectIntoTab(tabId) {
 // A detected Submit (from autofill): open the "Save Job" popup in the page's top frame with the job
 // autofill remembered. A page without the popup's script gets it first.
 async function _showSubmittedJob(tabId, job) {
+  const where = 'popup (background)';
+  _log(where, `asked to open the popup: company ${job?.company ? 'known' : 'unknown'}, title ${job?.title ? 'known' : 'unknown'}`);
   try {
     await chrome.tabs.sendMessage(tabId, { type: 'SHOW_SUBMITTED_JOB', job }, { frameId: 0 });
-  } catch (_) {
+    _log(where, 'the page\'s popup script took the message');
+  } catch (first) {
+    _log(where, `the page's popup script did not answer (${first.message}): loading it into the page`, 'warn');
     try {
       await chrome.scripting.executeScript({
         target: { tabId },
@@ -186,8 +190,10 @@ async function _showSubmittedJob(tabId, job) {
         args: [job || {}],
       });
       await _injectContent(tabId);
+      _log(where, 'the popup script was loaded into the page');
     } catch (err) {
       console.error('[Job Capture] Failed to open the popup:', err.message);
+      _log(where, `the popup could not be opened: ${err.message}`, 'error');
     }
   }
 }
@@ -209,9 +215,12 @@ async function _injectWatchlistForm(tabId, sampleUrl, careerPageUrl, draft) {
 
 // ── Message listener ───────────────────────────────────────────────────────
 
-chrome.runtime.onMessage.addListener((msg, sender) => {
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   const tabId = sender.tab?.id;
-  if (!tabId) return;
+  if (!tabId) {
+    if (msg.type === 'JOB_SUBMITTED') _log('popup (background)', 'asked to open the popup, but the message came from no tab', 'error');
+    return;
+  }
 
   if (msg.type === 'REGISTER_JOB_TAB') {
     _setJobTab(tabId, {
@@ -220,7 +229,10 @@ chrome.runtime.onMessage.addListener((msg, sender) => {
       careerPageUrl: msg.careerPageUrl || '',
     });
   }
-  if (msg.type === 'JOB_SUBMITTED') _showSubmittedJob(tabId, msg.job);
+  if (msg.type === 'JOB_SUBMITTED') {
+    _showSubmittedJob(tabId, msg.job);
+    sendResponse({ ok: true });   // so the page knows the message arrived
+  }
   if (msg.type === 'SAVE_WATCHLIST_DRAFT')  _ssSet(_K.draft(tabId), msg.draft);
   if (msg.type === 'CLEAR_WATCHLIST_DRAFT') _ssDel(_K.draft(tabId));
 });

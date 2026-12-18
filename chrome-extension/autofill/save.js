@@ -1,6 +1,7 @@
 // Keeping your answers: a draft while you work, saved for good when the application was sent.
 ((F) => {
   const ARMED_KEY = 'jco-fill-on';
+  const FORM_KEY = 'jco-form-key';   // the draft key of the last form seen in this tab
   const seenHeld = new Set();   // keys read with a value on this page: empty now means you cleared it
 
   // Kept in the tab's own storage for this site, so the panel follows you to its next page.
@@ -43,9 +44,17 @@
 
     // The draft of the application on screen. After a submit the page may move to another address
     // (a thank-you or profile page): the answers are still under the address the form had.
-    let formKey = F.draftKey();
+    // A thank-you page is a new page at another address: the form's key is kept in the tab's own
+    // storage, so the page that follows a submit still finds the draft.
+    const readFormKey = () => {
+      try { return sessionStorage.getItem(FORM_KEY) || ''; } catch (_) { return ''; }
+    };
+    let formKey = F.fields().length ? F.draftKey() : readFormKey() || F.draftKey();
     const draftKeyNow = () => {
-      if (F.fields().length) formKey = F.draftKey();
+      if (F.fields().length) {
+        formKey = F.draftKey();
+        try { sessionStorage.setItem(FORM_KEY, formKey); } catch (_) { /* a locked frame: this page only */ }
+      }
       return formKey;
     };
 
@@ -58,11 +67,21 @@
       const logged = F.fillLog.report(draftKeyNow(), answers, sent);
       if (sent) await logged;   // the page may leave right after Submit
       if (!submitted && !answers.length) return null;
+      F.log('save', `${submitted ? (sent ? 'application sent' : 'save pressed') : 'draft'}: ${answers.length} boxes (${answers.filter((a) => a.value).length} with an answer, `
+        + `${answers.filter((a) => a.filled).length} prefilled by us) key ${draftKeyNow()}`);
       return F.send({ type: 'AUTOFILL_DRAFT', key: draftKeyNow(), company: F.company(), answers, submitted });
     };
 
     // The popup that adds the job to the pipeline, with what was remembered from the form.
-    const offerJob = () => F.send({ type: 'JOB_SUBMITTED', job: F.job.kept() }).catch(() => {});
+    const offerJob = () => {
+      const job = F.job.kept();
+      F.log('popup (page)', `submit seen: asking the extension to open the popup (company ${job.company ? 'known' : 'unknown'}, title ${job.title ? 'known' : 'unknown'})`);
+      return F.send({ type: 'JOB_SUBMITTED', job })
+        .catch((e) => F.log('popup (page)', `the extension did not take the popup request: ${e.message}`, 'error'));
+    };
+
+    // A draft that could not be kept is a lost answer: say so in the log, once per failure.
+    const keepDraft = () => keep(false).catch((e) => F.log('draft', `could not keep the draft: ${e.message}`, 'warn'));
 
     const saveAnswers = async (sent) => {
       offerJob();
@@ -72,7 +91,7 @@
         else if (queued) {
           F.showStatus(panel, report, 'bad',
             `${AUTOFILL_SERVER_DOWN}\n${count} answers are kept in Chrome and saved once it is on.`);
-        } else F.showStatus(panel, report, 'ok', `Application sent. Saved ${count} answers to your profile.`);
+        } else F.showStatus(panel, report, 'ok', `${sent ? 'Application sent. ' : ''}Saved ${count} answers to your profile.`);
       } catch (e) {
         F.showStatus(panel, report, 'bad', `${F.problemText(e, 'Not saved')}. Refresh the page and try again.`);
       }
@@ -85,10 +104,10 @@
     const steps = F.watchSteps({
       watching: () => panel.isConnected || F.armed(),
       inPanel,
-      flush: () => keep(false).catch(() => {}),   // the draft is current when the click happens
+      flush: keepDraft,   // the draft is current when the click happens
       onSubmit: () => saveAnswers(true),
-      onNext: () => keep(false).catch(() => {}),
-      onOther: () => keep(false).catch(() => {}),
+      onNext: keepDraft,
+      onOther: keepDraft,
     });
 
     // The draft follows what you do, so a closed tab or a crash loses nothing.
@@ -98,7 +117,7 @@
       clearTimeout(draftTimer);
       draftTimer = setTimeout(() => {
         // while a click is being judged the page is changing: what it shows is not yours to keep
-        if (panel.isConnected && !window.__fillRunning && !steps.busy()) keep(false).catch(() => {});
+        if (panel.isConnected && !window.__fillRunning && !steps.busy()) keepDraft();
       }, AUTOFILL_DRAFT_DELAY_MS);
     };
     ['input', 'change', 'focusout', 'click'].forEach((type) => document.addEventListener(type, draftSoon, true));

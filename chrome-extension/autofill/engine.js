@@ -30,7 +30,7 @@
   const fillOne = async (el, answer) => {
     const widget = F.widgetOf(el);
     const label = F.labelOf(el);
-    const value = answer?.value || '';
+    const value = (answer?.value || '').trim();   // spaces only is no answer: not a choice to look for
     const now = F.held(el);
     if (!value) {
       if (now) return null;
@@ -49,13 +49,16 @@
         const reply = await F.ask('/choose', { company: F.company(), label, value, root: answer.root, options });
         method = reply.option ? reply.method : '';
         return reply.option;
-      } catch (_) {
+      } catch (e) {
+        F.log('fill', `choosing from "${label.slice(0, 60)}" failed (${F.safeText(e.message)}): left blank`, 'warn');
         return null;   // blank, and the open list is closed as usual
       }
     };
     const wanted = { value, names, typed: true };
+    F.evidence.begin(el);
     const { problem, notListed } = answer.root === 'school' ? await F.fillSchool(el, wanted)
       : { problem: await widget.fill(el, { ...wanted, choose }) };
+    const evidence = problem ? F.evidence.end(el) : null;   // what the page showed, for the failure line
     if (!problem && method) {
       how = [how, `picked "${F.held(el)}" by ${AUTOFILL_METHOD_NAMES[method]}`].filter(Boolean).join('; ');
     }
@@ -68,14 +71,15 @@
       if (notListed) return { label, how: notListed, problem: '' };
     }
     return (problem && await takeOnlyChoice(el))
-      || { label, how, problem: noChoice ? F.why.notAChoice(value) : problem };
+      || { label, how, problem: noChoice ? F.why.notAChoice(value) : problem, evidence };
   };
 
   // Required consents are given without asking the server; an answer already there is left alone.
   const consentList = async (el) => {
     if (F.held(el)) return null;
+    F.evidence.begin(el);
     const problem = await F.widgetOf(el).fill(el, { names: AUTOFILL_CONSENT_ANSWERS, typed: false });
-    return { label: F.labelOf(el), how: 'consent',
+    return { label: F.labelOf(el), how: 'consent', evidence: problem ? F.evidence.end(el) : null,
       problem: problem === F.noOptionLike(AUTOFILL_CONSENT_ANSWERS) ? F.why.noAgreeChoice : problem };
   };
 
@@ -113,6 +117,7 @@
           questions: questions.map((el, i) => ({ id: String(i), label: F.labelOf(el), sign: F.isSignature(el) })),
         }));
       } catch (e) {
+        F.log('fill', `the server did not answer ${questions.length} questions: ${F.safeText(e.message)}`, 'error');
         questions.forEach(F.mark.notFilled);   // nothing came: do not leave them looking as if still working
         throw e;
       }
@@ -134,8 +139,9 @@
           if (answer?.value && !result?.problem) F.mark.filled(el);
           else F.mark.notFilled(el);
         } catch (e) {
+          F.log('fill', `a box crashed: "${F.labelOf(el).slice(0, 60)}" <${el.tagName.toLowerCase()}:${el.type}> ${F.safeText(e.message)} | ${F.safeText(e.stack).slice(0, 300)}`, 'error');
           F.mark.notFilled(el);
-          results.push({ label: F.labelOf(el) || el.id, problem: e.message });
+          results.push({ label: F.labelOf(el) || el.id, problem: e.message, crashed: true, evidence: F.evidence.end(el) });   // reported like a shape
         }
       }
     }
@@ -153,7 +159,7 @@
     await F.sleep(AUTOFILL_OPTION_WAIT_MS);
     results.forEach((r) => {
       const el = r.el && F.live(r.el);
-      if (!r.problem && el && !F.held(el)) r.problem = F.why.cleared;
+      if (!r.problem && el && !F.held(el)) { r.problem = F.why.cleared; r.evidence = F.evidence.end(el); }
     });
     return results;
   };

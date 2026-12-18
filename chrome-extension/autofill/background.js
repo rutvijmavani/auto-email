@@ -28,12 +28,20 @@ function _askServer(path, body) {
   });
 }
 
+// One line in the server's log from the background worker (the same as F.log in a page).
+function _log(where, what, level = 'info') {
+  _askServer('/log', { where, what: String(what), level, host: 'background' }).catch(() => {});
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.type !== 'AUTOFILL') return false;
   _askServer(msg.path, msg.body)
     .then((r) => r.json())
     .then(sendResponse)
-    .catch(() => sendResponse({ error: AUTOFILL_SERVER_DOWN }));
+    .catch((e) => {
+      console.warn('[autofill] server not reached:', msg.path, e.message);   // the server's own log cannot hold this one: it is down
+      sendResponse({ error: AUTOFILL_SERVER_DOWN });
+    });
   return true;   // the reply comes later
 });
 
@@ -105,12 +113,17 @@ function _sendOutbox() {
       if (!next) return;
       const response = await _askServer('/save', { company: next.company, answers: next.answers });
       const reply = await response.json();
-      if (!response.ok || reply.error) return;
+      if (!response.ok || reply.error) {
+        _log('outbox', `the server did not take ${next.answers.length} answers (HTTP ${response.status}${reply.error ? `, ${String(reply.error).slice(0, 120)}` : ''}): kept, will retry`, 'warn');
+        return;
+      }
+      _log('outbox', `the server took ${next.answers.length} answers for an application (saved ${reply.saved ?? '?'})`);
       await _inTurn(async () => chrome.storage.local.set({
         [_OUTBOX_KEY]: (await _outbox()).filter((item) => item.id !== next.id),
       }));
     }
-  })().catch(() => {}).finally(() => { _sending = null; });   // server off: the alarm tries again
+  })().catch((e) => _log('outbox', `could not send saved answers (${e.message}): kept, will retry`, 'warn'))
+    .finally(() => { _sending = null; });   // server off: the alarm tries again
   return _sending;
 }
 
@@ -125,7 +138,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.type === 'AUTOFILL_DRAFT_GET') {
     _inTurn(() => _readDraft(msg.key))
       .then((draft) => sendResponse({ fields: draft?.fields || [] }))
-      .catch(() => sendResponse({ fields: [] }));
+      .catch((e) => { _log('draft', `could not read the draft (${e.message})`, 'error'); sendResponse({ fields: [] }); });
     return true;
   }
   if (msg.type !== 'AUTOFILL_DRAFT') return false;
@@ -135,7 +148,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       const queued = !!id && (await _outbox()).some((item) => item.id === id);
       sendResponse({ count, queued });
     })
-    .catch((e) => sendResponse({ error: e.message }));
+    .catch((e) => { _log('draft', `could not keep the draft (${e.message})`, 'error'); sendResponse({ error: e.message }); });
   return true;
 });
 

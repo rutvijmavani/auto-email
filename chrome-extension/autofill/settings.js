@@ -6,6 +6,11 @@ const AUTOFILL_SCAN_SETTLE_MS = 800;        // quiet time after page changes bef
 const AUTOFILL_SCAN_MAX_WAIT_MS = 5000;     // scan anyway if the page never goes quiet
 const AUTOFILL_OPTION_WAIT_MS = 2000;       // wait for a dropdown to open or close
 const AUTOFILL_OPTION_POLL_MS = 100;
+const AUTOFILL_LOG_ERRORS_MAX = 20;          // errors of this extension written to the server log per page (a loop must not flood it)
+const AUTOFILL_EVIDENCE_CHOICES_MAX = 8;     // choices of the list named in a failure's evidence
+const AUTOFILL_EVIDENCE_TEXT_MAX = 60;       // characters kept per choice there
+const AUTOFILL_LOG_RESULT_MAX = 80;         // lines of one fill's result written to the log
+const AUTOFILL_ASK_RETRY_MS = 600;         // a sleeping or restarted extension worker drops the first message: ask again once after this
 const AUTOFILL_CX_ITEMS = '[role="gridcell"], [role="option"]';   // one choice of an Oracle list: older pages use cells, newer ones options
 const AUTOFILL_JOB_LINE_MISSING = 'not found';   // the panel's company / job title line, when a part is not decided
 const AUTOFILL_JOB_LINE_REFRESH_MS = 2000;   // the line is read again while the panel is up: the clues arrive late
