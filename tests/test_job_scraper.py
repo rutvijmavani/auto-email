@@ -267,7 +267,7 @@ class TestGreenhouseScraper(unittest.TestCase):
         self.assertIsNotNone(job)
         self.assertEqual(job.portal, "greenhouse")
 
-    @patch("requests.get")
+    @patch("requests.Session.get")
     def test_uses_api_when_url_matches(self, mock_get):
         from jobs.job_scraper import GreenhouseScraper
         mock_response = MagicMock()
@@ -290,7 +290,7 @@ class TestGreenhouseScraper(unittest.TestCase):
         self.assertEqual(job.company, "Testco")
         self.assertIn("APIs", job.description)
 
-    @patch("requests.get")
+    @patch("requests.Session.get")
     def test_falls_back_to_html_when_api_fails(self, mock_get):
         from jobs.job_scraper import GreenhouseScraper
         mock_get.side_effect = Exception("Network error")
@@ -315,7 +315,7 @@ class TestGreenhouseScraper(unittest.TestCase):
 
 class TestLeverScraper(unittest.TestCase):
 
-    @patch("requests.get")
+    @patch("requests.Session.get")
     def test_uses_json_api(self, mock_get):
         from jobs.job_scraper import LeverScraper
         mock_response = MagicMock()
@@ -341,7 +341,7 @@ class TestLeverScraper(unittest.TestCase):
         self.assertEqual(job.company, "Anthropic")
         self.assertEqual(job.job_type, "Full-time")
 
-    @patch("requests.get")
+    @patch("requests.Session.get")
     def test_uses_description_body_when_no_lists(self, mock_get):
         from jobs.job_scraper import LeverScraper
         mock_response = MagicMock()
@@ -357,7 +357,7 @@ class TestLeverScraper(unittest.TestCase):
         job = LeverScraper.scrape("https://jobs.lever.co/test/abc", make_soup(html), html)
         self.assertIn("Python", job.description)
 
-    @patch("requests.get")
+    @patch("requests.Session.get")
     def test_falls_back_to_html_when_api_fails(self, mock_get):
         from jobs.job_scraper import LeverScraper
         mock_get.side_effect = Exception("API down")
@@ -368,7 +368,7 @@ class TestLeverScraper(unittest.TestCase):
 
     def test_html_fallback_title(self):
         from jobs.job_scraper import LeverScraper
-        with patch("requests.get") as mock_get:
+        with patch("requests.Session.get") as mock_get:
             mock_get.side_effect = Exception("fail")
             html = f'<html><h2 class="posting-headline">Lead Engineer</h2><div class="posting-description">{long_text()}</div></html>'
             job = LeverScraper.scrape("https://jobs.lever.co/test/abc", make_soup(html), html)
@@ -376,13 +376,13 @@ class TestLeverScraper(unittest.TestCase):
 
     def test_portal_set_correctly(self):
         from jobs.job_scraper import LeverScraper
-        with patch("requests.get") as mock_get:
+        with patch("requests.Session.get") as mock_get:
             mock_get.side_effect = Exception("fail")
             html = f'<html><h2>T</h2><div class="posting-description">{long_text()}</div></html>'
             job = LeverScraper.scrape("https://jobs.lever.co/test/abc", make_soup(html), html)
             self.assertEqual(job.portal, "lever")
 
-    @patch("requests.get")
+    @patch("requests.Session.get")
     def test_extracts_department(self, mock_get):
         from jobs.job_scraper import LeverScraper
         mock_response = MagicMock()

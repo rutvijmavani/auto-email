@@ -75,6 +75,13 @@ class TestSignUpIn(AuthCase):
             with self.assertRaises(service.AuthError):
                 service.sign_up(email, name, password)
 
+    def test_a_too_long_email_is_refused_before_the_pattern_runs(self):
+        too_long = "a" + "." * service.AUTH_EMAIL_MAX_LENGTH + "@x.example"
+        for call in (lambda: service.sign_in(too_long, PASSWORD), lambda: service.sign_up(too_long, "A", PASSWORD)):
+            with self.assertRaises(service.AuthError) as ctx:
+                call()
+            self.assertEqual(ctx.exception.status, 400)
+
     def test_fields_that_are_not_text_are_a_400_not_a_crash(self):
         self.new_user()
         for call in (lambda: service.sign_in(["ada@auth-test.example"], PASSWORD),

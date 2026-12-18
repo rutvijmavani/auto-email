@@ -391,12 +391,13 @@ def fetch_job_detail(job):
         return job
 
     data  = fetch_json(url, platform="oracle_hcm")
-    items = (data or {}).get("items") or []
-    if not items:
-        return job
+    items = data.get("items") if isinstance(data, dict) else None
+    record = items[0] if isinstance(items, list) and items else None
+    if not isinstance(record, dict):
+        return job   # malformed reply: keep the teaser
 
-    parts = [html.unescape(items[0].get(f) or "") for f in _DESCRIPTION_FIELDS]
-    text  = clean_html("\n\n".join(p for p in parts if p))
+    parts = [html.unescape(v) for v in (record.get(f) for f in _DESCRIPTION_FIELDS) if isinstance(v, str) and v]
+    text  = clean_html("\n\n".join(p for p in parts if p))   # (empty parts are already left out)
     if not text:
         return job
 

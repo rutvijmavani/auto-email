@@ -48,6 +48,10 @@ class TestBuildRow(unittest.TestCase):
         for bad in ("", 5, None, "x" * (service.AUTOFILL_FILL_LOG_ID_MAX + 1), "a\x00b"):
             self.assertIsNone(self.build(fill(fill_id=bad)))
 
+    def test_a_lone_surrogate_id_is_refused_but_real_unicode_is_kept(self):
+        self.assertIsNone(self.build(fill(fill_id="a\ud800b")))
+        self.assertEqual(self.build(fill(fill_id="fill-\U0001F600-é"))["fill_id"], "fill-\U0001F600-é")
+
     def test_a_missing_or_wrong_number_is_refused(self):
         for name in ("created_ms", "fill_ms", "server_ms") + service.COUNTS:
             raw = fill()

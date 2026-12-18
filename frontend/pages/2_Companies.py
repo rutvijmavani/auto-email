@@ -15,7 +15,8 @@ from frontend.db_utils import query as _query, SOURCE_LABELS as _SOURCE_LABELS
 from frontend.auth_gate import require_sign_in
 
 st.set_page_config(page_title="Companies", page_icon="🏢", layout="wide")
-require_sign_in()
+# Anyone signed in may look; the companies are shared, so only an admin may change or remove one.
+CAN_EDIT = require_sign_in()["role"] == "admin"
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Constants
@@ -180,6 +181,60 @@ def _remove_company(company: str) -> None:
         conn.commit()
     finally:
         conn.close()
+
+
+def _status_and_priority_controls(name: str, current_status: str, priority: int) -> None:
+    """Admin only (see CAN_EDIT): the change applies to the shared pipeline."""
+    st.markdown("**Change status**")
+    new_status = st.selectbox(
+        "Status",
+        _ALL_STATUSES,
+        index=_ALL_STATUSES.index(current_status) if current_status in _ALL_STATUSES else 0,
+        format_func=lambda s: f"{_STATUS_ICON.get(s, '')} {s}",
+        key=f"status_{name}",
+        label_visibility="collapsed",
+    )
+    if new_status != current_status:
+        if st.button("Save status", key=f"save_status_{name}", use_container_width=True):
+            _update_status(name, new_status)
+            load_companies.clear()
+            st.success(f"Status → {new_status}")
+            st.rerun()
+
+    st.markdown("**Priority**")
+    new_priority = st.number_input(
+        "Priority",
+        min_value=0, max_value=10,
+        value=priority,
+        step=1,
+        key=f"priority_{name}",
+        label_visibility="collapsed",
+    )
+    if new_priority != priority:
+        if st.button("Save priority", key=f"save_prio_{name}", use_container_width=True):
+            _update_priority(name, int(new_priority))
+            load_companies.clear()
+            st.success(f"Priority → {new_priority}")
+            st.rerun()
+
+
+def _remove_control(name: str) -> None:
+    """Admin only (see CAN_EDIT): removing deletes the company for everyone."""
+    if st.button("🗑 Remove from pipeline", key=f"remove_{name}",
+                 use_container_width=True, type="secondary"):
+        st.session_state[f"confirm_remove_{name}"] = True
+
+    if st.session_state.get(f"confirm_remove_{name}"):
+        st.warning(f"Remove **{name}** from pipeline?")
+        c1, c2 = st.columns(2)
+        if c1.button("Yes, remove", key=f"yes_remove_{name}", type="primary"):
+            _remove_company(name)
+            load_companies.clear()
+            st.session_state.pop(f"confirm_remove_{name}", None)
+            st.rerun()
+        if c2.button("Cancel", key=f"cancel_remove_{name}"):
+            st.session_state.pop(f"confirm_remove_{name}", None)
+            st.rerun()
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -379,40 +434,10 @@ with col_right:
 
     st.divider()
 
-    # ── Status control ────────────────────────────────────────────────────────
-    st.markdown("**Change status**")
-    current_status = row["status"] or "pending"
-    new_status = st.selectbox(
-        "Status",
-        _ALL_STATUSES,
-        index=_ALL_STATUSES.index(current_status) if current_status in _ALL_STATUSES else 0,
-        format_func=lambda s: f"{_STATUS_ICON.get(s, '')} {s}",
-        key=f"status_{name}",
-        label_visibility="collapsed",
-    )
-    if new_status != current_status:
-        if st.button("Save status", key=f"save_status_{name}", use_container_width=True):
-            _update_status(name, new_status)
-            load_companies.clear()
-            st.success(f"Status → {new_status}")
-            st.rerun()
-
-    # ── Priority control ──────────────────────────────────────────────────────
-    st.markdown("**Priority**")
-    new_priority = st.number_input(
-        "Priority",
-        min_value=0, max_value=10,
-        value=priority,
-        step=1,
-        key=f"priority_{name}",
-        label_visibility="collapsed",
-    )
-    if new_priority != priority:
-        if st.button("Save priority", key=f"save_prio_{name}", use_container_width=True):
-            _update_priority(name, int(new_priority))
-            load_companies.clear()
-            st.success(f"Priority → {new_priority}")
-            st.rerun()
+    if CAN_EDIT:
+        _status_and_priority_controls(name, row["status"] or "pending", priority)
+    else:
+        st.caption(f"Status: {row['status'] or 'pending'}  ·  Priority: {priority}  ·  Only an admin can change these.")
 
     st.divider()
 
@@ -436,20 +461,6 @@ with col_right:
                 s = disc.get("detected_slug") or ""
                 st.markdown(f"ATS detected: **{p}**" + (f"  ·  `{s}`" if s else ""))
 
-    # ── Remove button ─────────────────────────────────────────────────────────
-    st.divider()
-    if st.button("🗑 Remove from pipeline", key=f"remove_{name}",
-                 use_container_width=True, type="secondary"):
-        st.session_state[f"confirm_remove_{name}"] = True
-
-    if st.session_state.get(f"confirm_remove_{name}"):
-        st.warning(f"Remove **{name}** from pipeline?")
-        c1, c2 = st.columns(2)
-        if c1.button("Yes, remove", key=f"yes_remove_{name}", type="primary"):
-            _remove_company(name)
-            load_companies.clear()
-            st.session_state.pop(f"confirm_remove_{name}", None)
-            st.rerun()
-        if c2.button("Cancel", key=f"cancel_remove_{name}"):
-            st.session_state.pop(f"confirm_remove_{name}", None)
-            st.rerun()
+    if CAN_EDIT:
+        st.divider()
+        _remove_control(name)

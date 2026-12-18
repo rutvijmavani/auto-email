@@ -73,10 +73,18 @@ def tpm_wait_seconds(model: str, estimated_tokens: int = 0) -> float:
     now = time.time()
     _prune_tpm(model, now)
     log = _tpm_token_log[model]
-    tokens_used = sum(t for _, t in log)
-    if tokens_used + estimated_tokens < limit or not log:
+    remaining = sum(t for _, t in log)
+    if remaining + estimated_tokens < limit or not log:
         return 0.0
-    return max(0.0, 60.0 - (now - log[0][0]) + 0.1)
+    # Entries expire oldest first: wait until enough have gone for the estimate to fit. When it cannot fit
+    # even in an empty window, wait until the window is empty (the last entry's expiry).
+    freed_at = log[0][0]
+    for stamp, tokens in log:
+        freed_at = stamp
+        remaining -= tokens
+        if remaining + estimated_tokens < limit:
+            break
+    return max(0.0, 60.0 - (now - freed_at) + 0.1)
 
 
 def record_tpm(model: str, tokens: int) -> None:

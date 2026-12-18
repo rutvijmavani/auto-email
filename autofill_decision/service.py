@@ -31,14 +31,22 @@ def _differs(guess, final):
     return (guess.strip() if isinstance(guess, str) else "") != final
 
 
+def _whole_text(value):
+    """The text as sent, trimmed but not cut: names are compared whole, only the stored copy is cut."""
+    return value.strip() if isinstance(value, str) else ""
+
+
 def _candidates(raw, field, guess):
+    """`guess` is the guess as sent (not cut), so two long names that differ only past the limit stay apart."""
+    guess = _whole_text(guess)
     rows = []
     for item in (raw if isinstance(raw, list) else [])[:AUTOFILL_DECISION_MAX_CANDIDATES]:
-        name = _text(item.get("name")) if isinstance(item, dict) else ""
-        if name:
-            rows.append({"field": field, "name": name, "from_rule": _text(item.get("from_rule")) or None,
+        whole = _whole_text(item.get("name")) if isinstance(item, dict) else ""
+        if whole:
+            rows.append({"field": field, "name": whole[:AUTOFILL_DECISION_NAME_MAX],
+                         "from_rule": _text(item.get("from_rule")) or None,
                          "rule_count": _count(item.get("rule_count")), "model_count": _count(item.get("model_count")),
-                         "was_picked": bool(guess) and name == guess})
+                         "was_picked": bool(guess) and whole == guess})
     return rows
 
 
@@ -62,8 +70,8 @@ def build_rows(application_id, raw, company_final, title_final):
         "title_source": _text(title.get("source")) or NOTHING_GUESSED,
         "model_version": _text(company.get("model_version")) or None,
     }
-    candidates = _candidates(company.get("candidates"), "company", company_guess) \
-        + _candidates(title.get("candidates"), "title", title_guess)
+    candidates = _candidates(company.get("candidates"), "company", company.get("guess")) \
+        + _candidates(title.get("candidates"), "title", title.get("guess"))
     return decision, [{**row, "application_id": application_id} for row in candidates]
 
 

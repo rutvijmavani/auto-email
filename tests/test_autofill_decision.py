@@ -80,6 +80,14 @@ class TestBuildRows(unittest.TestCase):
         self.assertEqual((same["company_changed"], other["company_changed"]), (False, True))
         self.assertEqual(len(same["company_guess"]), limit)
 
+    def test_two_long_candidates_that_differ_only_past_the_cut_are_not_both_picked(self):
+        limit = service.AUTOFILL_DECISION_NAME_MAX
+        winner, other = "y" * limit + "-one", "y" * limit + "-two"
+        raw = {"company": {"guess": winner, "candidates": [{"name": winner}, {"name": other}]}}
+        _, candidates = self.build(raw, company=winner, title="")
+        self.assertEqual([c["was_picked"] for c in candidates], [True, False])
+        self.assertTrue(all(len(c["name"]) == limit for c in candidates))   # only the stored copy is cut
+
     def test_a_count_too_big_for_the_database_is_dropped(self):
         self.assertEqual(service._count(service.INTEGER_MAX), service.INTEGER_MAX)
         for bad in (service.INTEGER_MAX + 1, -1, True, 1.5, "3"):

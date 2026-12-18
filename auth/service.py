@@ -3,8 +3,8 @@ import hashlib
 import re
 import secrets
 
-from config import (AUTH_FAILED_WINDOW_MINUTES, AUTH_MAX_FAILED_SIGNINS, AUTH_PASSWORD_MIN_LENGTH,
-                    AUTH_SESSION_DAYS)
+from config import (AUTH_EMAIL_MAX_LENGTH, AUTH_FAILED_WINDOW_MINUTES, AUTH_MAX_FAILED_SIGNINS,
+                    AUTH_PASSWORD_MIN_LENGTH, AUTH_SESSION_DAYS)
 from db import auth as store
 from db.schema_auth import ROLES
 
@@ -36,7 +36,8 @@ def _text(value, what):
 
 def _clean_email(email):
     email = _text(email, "email").strip().lower()
-    if not _EMAIL.match(email):
+    # The length check comes first: the pattern can take quadratic time on a very long string of dots.
+    if len(email) > AUTH_EMAIL_MAX_LENGTH or not _EMAIL.match(email):
         raise AuthError("Enter a valid email address.")
     return email
 

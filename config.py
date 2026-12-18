@@ -1058,6 +1058,7 @@ AUTOFILL_FILL_LOG_ID_MAX = int(os.getenv("AUTOFILL_FILL_LOG_ID_MAX", "64"))
 # Sign-in (auth/): how long a sign-in lasts, the shortest password, and the password-hash cost.
 AUTH_SESSION_DAYS = int(os.getenv("AUTH_SESSION_DAYS", "30"))
 AUTH_PASSWORD_MIN_LENGTH = int(os.getenv("AUTH_PASSWORD_MIN_LENGTH", "10"))
+AUTH_EMAIL_MAX_LENGTH = int(os.getenv("AUTH_EMAIL_MAX_LENGTH", "254"))  # longest address; longer is refused before any pattern runs
 AUTH_SCRYPT_N = int(os.getenv("AUTH_SCRYPT_N", str(2 ** 14)))  # memory/CPU cost, a power of two
 # Wrong passwords allowed for one email inside the window before sign-in is refused for the rest of it.
 AUTH_MAX_FAILED_SIGNINS = int(os.getenv("AUTH_MAX_FAILED_SIGNINS", "5"))

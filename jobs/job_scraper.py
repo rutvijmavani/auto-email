@@ -26,6 +26,16 @@ from logger import get_logger
 
 logger = get_logger(__name__)
 
+_safe_session = None
+
+
+def _safe_get(url: str, timeout: int = 10):
+    """GET through the session that checks every address, redirect hops included. URLs here come from users."""
+    global _safe_session
+    if _safe_session is None:
+        _safe_session = make_safe_session()
+    return _safe_session.get(url, timeout=timeout)
+
 
 # ─────────────────────────────────────────────
 # Data Model
@@ -120,7 +130,7 @@ class GreenhouseScraper:
             company_slug, job_id = api_match.groups()
             try:
                 api_url = f"https://boards-api.greenhouse.io/v1/boards/{company_slug}/jobs/{job_id}"
-                resp = requests.get(api_url, timeout=10)
+                resp = _safe_get(api_url)
                 if resp.ok:
                     data = resp.json()
                     job.title = data.get("title", "")
@@ -159,7 +169,7 @@ class LeverScraper:
             json_url = urlunparse(parsed._replace(path=json_path, query="", fragment=""))
 
         try:
-            resp = requests.get(json_url, timeout=10)
+            resp = _safe_get(json_url)   # a redirect to a private address is refused, not followed
             if resp.ok:
                 data = resp.json()
                 job.title = data.get("title", "")
@@ -387,6 +397,17 @@ class PlaywrightScraper:
     """
 
     @staticmethod
+    def _allow_public_only(route):
+        """Every network request the browser makes must go to a public address, or it is aborted.
+        Pages that are not network requests (data:, blob:, about:) carry on."""
+        request_url = route.request.url
+        if not request_url.lower().startswith(("http:", "https:")) or is_public_http_url(request_url):
+            route.continue_()
+        else:
+            logger.warning("Blocked a browser request to a non-public address: %s", request_url)
+            route.abort()
+
+    @staticmethod
     def fetch_html(url: str, wait_selector: str = "body", timeout: int = 30000) -> str:
         try:
             from playwright.sync_api import sync_playwright
@@ -404,6 +425,7 @@ class PlaywrightScraper:
                     "Chrome/120.0.0.0 Safari/537.36"
                 )
             )
+            context.route("**/*", PlaywrightScraper._allow_public_only)   # first page, redirects and subresources
             page = context.new_page()
             page.goto(url, wait_until="networkidle", timeout=timeout)
 

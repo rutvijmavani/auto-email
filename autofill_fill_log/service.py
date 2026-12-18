@@ -42,6 +42,10 @@ def build_row(raw, now_ms):
     fill_id = raw.get("fill_id")
     if not isinstance(fill_id, str) or not 0 < len(fill_id) <= AUTOFILL_FILL_LOG_ID_MAX or "\x00" in fill_id:
         return None   # (Postgres text cannot hold a NUL)
+    try:
+        fill_id.encode("utf-8")
+    except UnicodeEncodeError:
+        return None   # a lone surrogate (JSON "\ud800") cannot be stored; any real Unicode, emoji included, can
     created_ms = _whole(raw.get("created_ms"))   # a clock time, not a span: checked by _click_time_ok
     row = {name: _number(raw.get(name)) for name in ("fill_ms", "server_ms") + COUNTS}
     if created_ms is None or None in row.values() or not _click_time_ok(created_ms, now_ms):
