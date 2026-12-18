@@ -603,8 +603,35 @@ day, 16,000 tokens a minute. Other pipeline jobs may share them.
 | Trigger | Agreed | Nightly, when there is at least one new pair. No minimum; it is an evolving process |
 | Data | Agreed | The pairs no live model has learned yet (training table), leaving out mismatched pairs the admin has not reviewed (5.1, 2026-12-09), both orders, at their natural ratio. No balancing and no weights: leaning toward "not same" gives blanks, not wrong fills. Revisit (as a measured experiment) only if same-root misses stay high |
 | "Opposite" | Proposed | Trained as "not same" (Quora only says same or not same) |
-| Start | Agreed 2026-12-06 | The **live model** (the last one that passed the check), not the original download |
-| Going live | Agreed | Judged against the **live model**, not against perfection (below) |
+| Start | Agreed 2026-12-06, changed 2026-12-18 | The **candidate** if there is one, else the **live model** (the last one that passed the check), never the original download. See "Live, previous and candidate" below |
+| Going live | Agreed | The candidate is judged against the **live model**, not against perfection (below) |
+
+**Live, previous and candidate (agreed 2026-12-18).** A rolled-back training must not throw
+the work away, so there are up to three model folders (`model_store.py`, built):
+
+| Folder | What it is |
+|---|---|
+| `model` | **Live**: what `server.py` uses. Replaced only when a candidate passes the check |
+| `model.previous` | The live model before it, to go back to |
+| `model.candidate` | **One slot.** Each `night.py` run trains the candidate (starting from it if it exists, else from live) and saves the result there, pass or fail, replacing what was in the slot. When it passes it moves into `model` (the old live becomes `previous`) and the slot is empty |
+
+- **What the `learned` column of a training pair says:** empty = no model has learned it;
+  `candidate` = the candidate has it; `trained <date time>` = the live model with that stamp
+  (also written in `stamp.txt` inside the model folder) went live with it. A pair is trained
+  only while it is empty, so nothing is trained twice.
+- **Fixing a wrong answer** goes through review, never by deleting the model: the pair goes
+  back to "not learned" with its answer cleared, the admin answers again ("same" joins, "different"
+  removes the link) and the model trains on the new answer on top of what it has. The check
+  shows whether it worked; a pair outside the check set is not seen (accepted). A "different"
+  for two questions that share a root only through other questions removes nothing: it is
+  warned about and the admin separates them by hand (the middle question is probably the
+  wrong one).
+- **Starting again** (`reset_training.py`, the answers are never touched): `candidate` deletes the
+  candidate and its pairs are learned again; `previous` makes the previous model live and
+  the pairs only the live model had are learned again (refused if the live model has no stamp,
+  that is, it was trained before stamps); `all` deletes every model and every pair is learned
+  again from the downloaded model. If a model folder is deleted by hand, the next run clears
+  the stamps that no longer match (`model_store.heal`).
 
 **The check (agreed 2026-12-06, simplified 2026-12-07).** The stored graph is the test.
 For each stored wording, run the new Quora against:

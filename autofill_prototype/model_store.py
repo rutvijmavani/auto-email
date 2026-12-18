@@ -1,0 +1,119 @@
+"""Where the trained Quora models live, and which training pairs each one has learned (design 6).
+
+Three folders in the data folder (nothing else decides these paths):
+  model             the LIVE model, the one server.py uses; it is replaced only when a candidate passes the check
+  model.previous    the live model before it, for going back
+  model.candidate   ONE slot: the model night.py keeps training. It is replaced by each run's result and moved
+                    into "model" when it passes, so the slot is empty after a promotion.
+
+A training pair's `learned` column says which model has learned it:
+  ""                no model yet (the next night.py run trains it)
+  "candidate"       the candidate has it (not live yet)
+  "trained ..."     the stamp of the live model that went live with it (also written inside that model's folder)
+Because every label stays in the pairs table, deleting a model never loses the answers; reset_training.py
+puts the stamps back so the next run learns the pairs again.
+"""
+import os
+import shutil
+import time
+
+import tables
+
+LIVE = os.path.join(tables.DATA, "model")
+PREVIOUS = LIVE + ".previous"
+CANDIDATE = LIVE + ".candidate"
+CANDIDATE_STAMP = "candidate"
+STAMP_FILE = "stamp.txt"
+
+
+def has(folder):
+    return os.path.isdir(folder)
+
+
+def stamp_of(folder):
+    """The stamp a model folder was given when it went live ("" if it has none)."""
+    try:
+        with open(os.path.join(folder, STAMP_FILE), encoding="utf-8") as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def new_stamp():
+    return time.strftime("trained %Y-%m-%d %H:%M")
+
+
+def restamp(old, new):
+    """Every pair whose `learned` is `old` gets `new`. Returns how many pairs changed."""
+    changed = [r for r in tables.read_pairs() if r.get("learned") == old]
+    for r in changed:
+        r["learned"] = new
+    if changed:
+        tables.save_pair_columns(changed, "learned")
+    return len(changed)
+
+
+def clear_all_stamps():
+    """Every pair that any model has learned goes back to "not learned"."""
+    changed = [r for r in tables.read_pairs() if r.get("learned")]
+    for r in changed:
+        r["learned"] = ""
+    if changed:
+        tables.save_pair_columns(changed, "learned")
+    return len(changed)
+
+
+def heal():
+    """Stamps must match the folders: a pair a deleted model had learned is learned again next run."""
+    if not has(CANDIDATE):
+        restamp(CANDIDATE_STAMP, "")
+    if not has(LIVE):
+        clear_all_stamps()
+
+
+def save_candidate(model):
+    """The candidate slot now holds `model`; whatever was there is gone."""
+    tmp = CANDIDATE + ".new"
+    shutil.rmtree(tmp, ignore_errors=True)
+    model.save_pretrained(tmp)
+    shutil.rmtree(CANDIDATE, ignore_errors=True)
+    os.replace(tmp, CANDIDATE)
+
+
+def promote():
+    """The candidate becomes live, the old live becomes "previous", and the slot is empty.
+    Its pairs get the new stamp. Returns the stamp."""
+    stamp = new_stamp()
+    with open(os.path.join(CANDIDATE, STAMP_FILE), "w", encoding="utf-8") as f:
+        f.write(stamp)
+    if has(LIVE):
+        shutil.rmtree(PREVIOUS, ignore_errors=True)
+        os.replace(LIVE, PREVIOUS)
+    os.replace(CANDIDATE, LIVE)
+    restamp(CANDIDATE_STAMP, stamp)
+    return stamp
+
+
+def drop_candidate():
+    shutil.rmtree(CANDIDATE, ignore_errors=True)
+    return restamp(CANDIDATE_STAMP, "")
+
+
+def go_back():
+    """Live is deleted and "previous" is live again. The pairs only the deleted model had are not learned.
+    Returns the number of pairs, or None when going back is not possible."""
+    stamp = stamp_of(LIVE)
+    if not has(PREVIOUS) or not stamp:
+        return None
+    drop_candidate()
+    count = restamp(stamp, "")
+    shutil.rmtree(LIVE)
+    os.replace(PREVIOUS, LIVE)
+    return count
+
+
+def start_over():
+    """All models are deleted: the next run trains every labelled pair from the downloaded model."""
+    for folder in (CANDIDATE, PREVIOUS, LIVE):
+        shutil.rmtree(folder, ignore_errors=True)
+    return clear_all_stamps()
