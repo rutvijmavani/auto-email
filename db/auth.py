@@ -19,15 +19,16 @@ def create_user(email, name, password_hash):
             "ON CONFLICT DO NOTHING RETURNING " + USER_COLUMNS, (email, name, password_hash, email)).fetchone()
 
 
-def set_role(email, role):
+def set_role(email, role, end_sessions=False):
+    """Changes the role; with end_sessions, every sign-in of that user ends in the SAME transaction,
+    so a failure leaves both undone and a retry does both again. Returns how many users changed."""
     with get_conn() as conn:
-        return conn.execute("UPDATE users SET role = %s WHERE lower(email) = lower(%s)",
-                            (role, email)).rowcount
-
-
-def delete_user_sessions(user_id):
-    with get_conn() as conn:
-        conn.execute("DELETE FROM auth_session WHERE user_id = %s", (user_id,))
+        changed = conn.execute("UPDATE users SET role = %s WHERE lower(email) = lower(%s) RETURNING id",
+                               (role, email)).fetchall()
+        if end_sessions:
+            for user in changed:
+                conn.execute("DELETE FROM auth_session WHERE user_id = %s", (user["id"],))
+        return len(changed)
 
 
 def insert_session(token_hash, user_id, days, password_hash):

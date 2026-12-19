@@ -60,6 +60,14 @@ def _run_deferred_backfills_for_user2(conn, user_id: int) -> None:
     logger.info("add_user: careershift_quota.user_id is now NOT NULL")
 
 
+def _legacy_pending(c) -> bool:
+    """True while any recruiter / CareerShift row from before multi-user has no owner."""
+    return bool(
+        c.execute("SELECT 1 FROM careershift_quota WHERE user_id IS NULL LIMIT 1").fetchone()
+        or c.execute("SELECT 1 FROM recruiters WHERE found_by_user_id IS NULL LIMIT 1").fetchone()
+    )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Add a new user to the recruiter pipeline."
@@ -82,6 +90,14 @@ def main() -> int:
         existing = c.execute(
             "SELECT id, name FROM users WHERE lower(email) = %s", (args.email,)
         ).fetchone()
+        if existing and existing["id"] == LEGACY_OWNER_ID and _legacy_pending(c):
+            # Re-run for the owner who already holds the legacy id: finish the handoff. The operator typed
+            # this owner's email, and the id is the legacy one, so the rows go to the right person.
+            _run_deferred_backfills_for_user2(conn, existing["id"])
+            conn.commit()
+            print(f"\\nLegacy recruiter / CareerShift rows now belong to user id={existing['id']} "
+                  f"({existing['name']!r}).")
+            return 0
         if existing:
             print(f"\n[ERROR] Email {args.email!r} already belongs to "
                   f"user id={existing['id']} ({existing['name']!r}).")
@@ -92,10 +108,7 @@ def main() -> int:
         # Legacy rows belong to the account with id LEGACY_OWNER_ID, so while any are unowned the new
         # user must BE that id. Self-service sign-up may have taken it first: then nothing is
         # backfilled (it would go to the wrong person) and the operator is told.
-        legacy_pending = bool(
-            c.execute("SELECT 1 FROM careershift_quota WHERE user_id IS NULL LIMIT 1").fetchone()
-            or c.execute("SELECT 1 FROM recruiters WHERE found_by_user_id IS NULL LIMIT 1").fetchone()
-        )
+        legacy_pending = _legacy_pending(c)
         owner_taken = c.execute(
             "SELECT email FROM users WHERE id = %s", (LEGACY_OWNER_ID,)).fetchone() if legacy_pending else None
         take_legacy_id = legacy_pending and owner_taken is None

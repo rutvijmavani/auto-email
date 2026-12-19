@@ -4,7 +4,7 @@
 // It never fills, clicks, submits or sends anything, and it never reads what you typed or picked.
 (() => {
   const SELECTOR = [
-    'input', 'select', 'textarea', '[contenteditable="true"]',
+    'input', 'select', 'textarea', '[contenteditable]:not([contenteditable="false"])',
     '[role="combobox"]', '[role="listbox"]', '[role="textbox"]', '[role="spinbutton"]',
     '[role="radio"]', '[role="checkbox"]', 'button[aria-haspopup]',
   ].join(',');
@@ -34,6 +34,8 @@
       ['legend', textOf(el.closest('fieldset') && el.closest('fieldset').querySelector('legend'))],
       ['wrapper', textOf(el.closest('[data-automation-id^="formField"]')?.querySelector('label,legend'))],
       ['placeholder', clean(el.getAttribute('placeholder'))],
+      // Fixed text inside a custom radio/checkbox is its label; never for editable controls, whose text is the answer.
+      ['content', ['radio', 'checkbox'].includes(el.getAttribute('role')) && el.tagName !== 'INPUT' ? textOf(el) : ''],
     ];
     const hit = tries.find(([, text]) => text);
     return hit ? { label: hit[1], from: hit[0] } : { label: '', from: 'none' };

@@ -29,12 +29,16 @@ logger = get_logger(__name__)
 _safe_session = None
 
 
-def _safe_get(url: str, timeout: int = 10):
-    """GET through the session that checks every address, redirect hops included. URLs here come from users."""
+def _get_safe_session():
+    """The one session that checks every address, redirect hops included. URLs here come from users."""
     global _safe_session
     if _safe_session is None:
         _safe_session = make_safe_session()
-    return _safe_session.get(url, timeout=timeout)
+    return _safe_session
+
+
+def _safe_get(url: str, timeout: int = 10):
+    return _get_safe_session().get(url, timeout=timeout)
 
 
 # ─────────────────────────────────────────────
@@ -396,16 +400,34 @@ class PlaywrightScraper:
     Install: pip install playwright && playwright install chromium
     """
 
+    _DROPPED_REQUEST_HEADERS = {"host", "content-length"}
+    _DROPPED_RESPONSE_HEADERS = {"content-encoding", "content-length", "transfer-encoding", "connection"}
+
     @staticmethod
-    def _allow_public_only(route):
-        """Every network request the browser makes must go to a public address, or it is aborted.
-        Pages that are not network requests (data:, blob:, about:) carry on."""
-        request_url = route.request.url
-        if not request_url.lower().startswith(("http:", "https:")) or is_public_http_url(request_url):
+    def _fetch_through_safe_session(route):
+        """Every network request the browser makes is sent by the checked session, not by Chromium: the
+        session resolves the host once, refuses private addresses and connects to that same address, so
+        the check and the connection cannot disagree. Redirects are handed back to the browser, which
+        asks again (and is checked again). Pages that are not network requests (data:, blob:, about:) carry on."""
+        request = route.request
+        if not request.url.lower().startswith(("http:", "https:")):
             route.continue_()
-        else:
-            logger.warning("Blocked a browser request to a non-public address: %s", request_url)
+            return
+        try:
+            headers = {k: v for k, v in request.headers.items()
+                       if k.lower() not in PlaywrightScraper._DROPPED_REQUEST_HEADERS}
+            response = _get_safe_session().request(request.method, request.url, headers=headers,
+                                             data=request.post_data_buffer, allow_redirects=False, timeout=30)
+        except Exception as e:
+            logger.warning("Blocked or failed browser request %s: %s", request.url, e)
             route.abort()
+            return
+        route.fulfill(
+            status=response.status_code,
+            headers={k: v for k, v in response.headers.items()
+                     if k.lower() not in PlaywrightScraper._DROPPED_RESPONSE_HEADERS},
+            body=response.content,
+        )
 
     @staticmethod
     def fetch_html(url: str, wait_selector: str = "body", timeout: int = 30000) -> str:
@@ -425,7 +447,7 @@ class PlaywrightScraper:
                     "Chrome/120.0.0.0 Safari/537.36"
                 )
             )
-            context.route("**/*", PlaywrightScraper._allow_public_only)   # first page, redirects and subresources
+            context.route("**/*", PlaywrightScraper._fetch_through_safe_session)   # first page, redirects and subresources
             page = context.new_page()
             page.goto(url, wait_until="networkidle", timeout=timeout)
 

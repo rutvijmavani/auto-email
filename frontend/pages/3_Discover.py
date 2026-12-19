@@ -22,7 +22,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../.
 from db.connection import get_conn
 from db.prospective import add_prospective_company
 from db import ats_switch, company_health, discover_priority
-from frontend.auth_gate import require_sign_in
+from frontend.auth_gate import has_role, require_sign_in
 from db.company_ats_admin import (
     editable_platforms,
     insert_company_ats_row,
@@ -145,7 +145,11 @@ def _trigger_careers_check(url: str, fein: str) -> None:
 def _careers_verify_badge(fein: str, careers: str) -> None:
     """Polls Redis every 2 s and updates the careers-URL verification badge in place.
     Once a terminal result (ok/failed) is seen it is cached in session_state so
-    subsequent fragment reruns skip the Redis call entirely."""
+    subsequent fragment reruns skip the Redis call entirely.
+    A fragment rerun does not run the page, so the admin session is checked first: once it ended or
+    is no longer admin nothing is read or scheduled, and the whole page reruns to show the gate."""
+    if not has_role("admin"):
+        st.rerun()
     _cache_key = f"_hc_result_{fein}_{careers}"
     _cached = st.session_state.get(_cache_key)
     if _cached is not None:

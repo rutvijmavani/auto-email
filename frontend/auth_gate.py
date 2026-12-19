@@ -64,6 +64,13 @@ def _form():
                 st.error(str(e))
 
 
+def has_role(role):
+    """True while this tab is signed in with that role. For a fragment: its reruns do not run the page,
+    so the page's require_sign_in() does not cover them."""
+    user = _current_user()
+    return user is not None and user["role"] == role
+
+
 def require_sign_in(role=None):
     """Returns the signed-in user as {id, email, name, role}. Stops the page if there is none, or the role is wrong."""
     user = _current_user()
