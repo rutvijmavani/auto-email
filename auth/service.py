@@ -107,11 +107,17 @@ def sign_out(token):
 
 
 def set_role(email, role):
-    """Admin work: used by scripts/auth_admin.py. Nobody can reach it through sign-up."""
+    """Admin work: used by scripts/auth_admin.py. Nobody can reach it through sign-up.
+    Making someone an admin signs that account out everywhere: sign-up proves no ownership of an
+    email, so a sign-in opened before the grant must not inherit the role (the new admin signs in again)."""
     if role not in ROLES:
         raise AuthError("The role must be one of: %s." % ", ".join(ROLES))
-    if not store.set_role(_clean_email(email), role):
+    email = _clean_email(email)
+    user = store.find_user_by_email(email)
+    if user is None or not store.set_role(email, role):
         raise AuthError("No user with that email.", 404)
+    if role == "admin" and user["role"] != "admin":
+        store.delete_user_sessions(user["id"])
 
 
 def set_password(email, password):

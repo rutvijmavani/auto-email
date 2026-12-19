@@ -180,9 +180,15 @@ class TestRoles(AuthCase):
     def test_set_role_makes_an_admin_and_back(self):
         made = self.new_user()
         service.set_role("ada@auth-test.example", "admin")
-        self.assertEqual(service.user_for_token(made["token"])["role"], "admin")
+        token = service.sign_in("ada@auth-test.example", PASSWORD)["token"]
+        self.assertEqual(service.user_for_token(token)["role"], "admin")
         service.set_role("ada@auth-test.example", "user")
-        self.assertEqual(service.user_for_token(made["token"])["role"], "user")
+        self.assertEqual(service.user_for_token(token)["role"], "user")
+
+    def test_making_an_admin_ends_the_sign_ins_opened_before(self):
+        made = self.new_user()
+        service.set_role("ada@auth-test.example", "admin")
+        self.assertIsNone(service.user_for_token(made["token"]))
 
     def test_unknown_role_and_unknown_user_are_refused(self):
         self.new_user()
@@ -230,13 +236,15 @@ class TestServerCheck(AuthCase):
         self.assertEqual(self.get("/admin-only", token), 403)
 
     def test_an_admin_gets_in_everywhere(self):
-        token = self.new_user()["token"]
+        self.new_user()
         service.set_role("ada@auth-test.example", "admin")
+        token = service.sign_in("ada@auth-test.example", PASSWORD)["token"]
         self.assertEqual(self.get("/admin-only", token), 200)
 
     def test_taking_the_role_away_works_at_once(self):
-        token = self.new_user()["token"]
+        self.new_user()
         service.set_role("ada@auth-test.example", "admin")
+        token = service.sign_in("ada@auth-test.example", PASSWORD)["token"]
         service.set_role("ada@auth-test.example", "user")
         self.assertEqual(self.get("/admin-only", token), 403)
 

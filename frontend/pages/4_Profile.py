@@ -66,7 +66,12 @@ with st.form("profile"):
     saved = st.form_submit_button("Save profile", type="primary")
 
 if saved:
-    st.success("Profile saved." if service.save(user["id"], changes) else "Nothing changed.")
+    if service.save(user["id"], changes):
+        st.session_state["profile_saved"] = True
+        st.rerun()   # the form above was drawn from the old profile; draw it again from the saved one
+    st.success("Nothing changed.")
+elif st.session_state.pop("profile_saved", False):
+    st.success("Profile saved.")
 
 st.divider()
 st.subheader("Resume")

@@ -71,8 +71,9 @@ class TestAuthGate(GateCase):
         self.assertTrue(any("admin" in e.value for e in at.error))
 
     def test_an_admin_gets_the_admin_page(self):
-        token = service.sign_up("boss@gate-test.example", "Boss", PASSWORD)["token"]
+        service.sign_up("boss@gate-test.example", "Boss", PASSWORD)
         service.set_role("boss@gate-test.example", "admin")
+        token = service.sign_in("boss@gate-test.example", PASSWORD)["token"]
         at = self.page("admin")
         at.session_state["auth_token"] = token
         at.run()

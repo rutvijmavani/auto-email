@@ -7,6 +7,9 @@ Usage:
     python scripts/auth_admin.py set-password you@example.com      (asks for the password; it is not shown)
 
 Sign-up always makes a normal user, so this script is the only way to become an admin.
+Sign-up does not prove who owns an email. If the account may belong to someone else, run
+set-password first (it signs them out and only you know the new password), then set-role.
+Making an account an admin signs it out everywhere.
 """
 import argparse
 import getpass

@@ -1834,12 +1834,14 @@ Use the `pg_restore` from the configured tools folder (`PG_BIN_DIR` in the proje
 empty = the one on PATH), not whichever one PATH finds first: an older one cannot read a
 newer server's dump. Run it from the project folder on the VM. The whole remote command is in
 single quotes so PowerShell sends it as it is (it evaluates nothing and removes no quotes). The
-VM reads `PG_BIN_DIR` from `.env` with `python-dotenv`, the same way `scripts/backup_db.py` and
+VM reads `PG_BIN_DIR` from `.env` with `python-dotenv` from the project's virtual environment
+(`venv/bin/python`, where `python-dotenv` is installed), and `pg_restore` runs only if that lookup
+succeeded, the same way `scripts/backup_db.py` and
 `scripts/restore_db.sh` do (quotes, comments and spaces handled the same), and the resulting path is
 quoted. With a folder set it runs `<folder>/pg_restore`; with none set it runs plain `pg_restore` from PATH:
 
 ```powershell
-ssh opc@<vm-address> 'cd <project-folder> && d=$(python3 -c "import os; from dotenv import load_dotenv; load_dotenv(); print(os.environ.get(\"PG_BIN_DIR\", \"\").strip())"); "${d:+$d/}pg_restore" --list /mnt/backups/<newest-file>.dump | head -n 5'
+ssh opc@<vm-address> 'cd <project-folder> && d=$(venv/bin/python -c "import os; from dotenv import load_dotenv; load_dotenv(); print(os.environ.get(\"PG_BIN_DIR\", \"\").strip())") && "${d:+$d/}pg_restore" --list /mnt/backups/<newest-file>.dump | head -n 5'
 ```
 
 If it is NOT there, find out why, in this order (nothing guessed; each is a thing to look at):

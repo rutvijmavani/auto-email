@@ -25,6 +25,11 @@ def set_role(email, role):
                             (role, email)).rowcount
 
 
+def delete_user_sessions(user_id):
+    with get_conn() as conn:
+        conn.execute("DELETE FROM auth_session WHERE user_id = %s", (user_id,))
+
+
 def insert_session(token_hash, user_id, days, password_hash):
     """Starts a sign-in only while the user still has the password it was checked against.
     Returns False when the password changed meanwhile (a reset), so no session outlives a reset."""
