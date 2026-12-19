@@ -27,6 +27,14 @@ def seeds():
     return out
 
 
+def seeded_together(a, b):
+    """True when both wordings are on the seed list under one root: that is why they share an answer."""
+    roots = {}
+    for wording, root in seeds():
+        roots.setdefault(wording.lower(), root)
+    return bool(roots.get(a.lower())) and roots.get(a.lower()) == roots.get(b.lower())
+
+
 def apply(learned, answered, has_value):
     """Link each seeded wording to its root, in `learned` (rows of wording and root).
     A wording with no row gets one. A wording whose row is an empty question root of its own (the
