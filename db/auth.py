@@ -33,14 +33,15 @@ def set_role(email, role):
         return len(rows)
 
 
-def insert_session(token_hash, user_id, days, password_hash):
-    """Starts a sign-in only while the user still has the password it was checked against.
-    Returns False when the password changed meanwhile (a reset), so no session outlives a reset."""
+def insert_session(token_hash, user_id, days, password_hash, role):
+    """Starts a sign-in only while the user still has the password AND the role it was checked with.
+    Returns False when either changed meanwhile (a reset, or a grant of admin), so no session outlives them."""
     with get_conn() as conn:
         return conn.execute(
             "INSERT INTO auth_session (token_hash, user_id, expires_at) "
             "SELECT %s, id, NOW() + make_interval(days => %s) FROM users "
-            "WHERE id = %s AND password_hash = %s FOR SHARE", (token_hash, days, user_id, password_hash)).rowcount == 1
+            "WHERE id = %s AND password_hash = %s AND role = %s FOR SHARE",
+            (token_hash, days, user_id, password_hash, role)).rowcount == 1
 
 
 def replace_password(user_id, password_hash):

@@ -58,9 +58,10 @@ def _public(user):
 
 
 def _start_session(user, password_hash):
-    """`password_hash` is the one the password was checked against: if a reset changed it since, no session starts."""
+    """`password_hash` is the one the password was checked against and the role is the one seen then:
+    if a reset or a role change happened since, no session starts."""
     token = secrets.token_urlsafe(32)
-    if not store.insert_session(_token_hash(token), user["id"], AUTH_SESSION_DAYS, password_hash):
+    if not store.insert_session(_token_hash(token), user["id"], AUTH_SESSION_DAYS, password_hash, user["role"]):
         raise AuthError("Wrong email or password.", 401)
     return {"token": token, "user": _public(user)}
 

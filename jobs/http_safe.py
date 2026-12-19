@@ -90,11 +90,10 @@ class SSRFAdapter(HTTPAdapter):
     calling getaddrinfo again at connect time. A DNS server with TTL=0 can
     return different IPs on successive queries, slipping a private IP through.
 
-    Fix — HTTP: resolve once, validate ALL returned IPs, rewrite the URL hostname
-    to the resolved IP so urllib3 re-resolves IP→IP (no-op), eliminating the race.
-    Fix — HTTPS: resolve + validate all IPs, keep the original hostname so TLS SNI
-    and certificate validation are unaffected. DNS-rebinding on HTTPS requires the
-    attacker to also hold a valid cert for the public domain — practically infeasible.
+    Fix — HTTP and HTTPS: resolve once, validate ALL returned IPs, rewrite the URL hostname
+    to the resolved IP so urllib3 re-resolves IP→IP (no-op), eliminating the race. For HTTPS
+    the original hostname is passed to TLS as server_hostname / assert_hostname, so SNI and
+    the certificate check still use the real name while the connection goes to the checked IP.
 
     Raises requests.exceptions.ConnectionError on any SSRF risk.
     """
@@ -136,29 +135,33 @@ class SSRFAdapter(HTTPAdapter):
             if safe_ip is None:
                 safe_ip = sockaddr[0]
 
-        if parsed.scheme == "http":
-            # Rewrite URL to the resolved IP so urllib3 won't re-resolve.
-            # Host header preserves virtual-hosting / HTTP/1.1 semantics.
-            logical_url = request.url
-            ip_host = f"[{safe_ip}]" if ":" in safe_ip else safe_ip
-            netloc  = f"{ip_host}:{explicit_port}" if explicit_port else ip_host
-            request.url = urlunparse(parsed._replace(netloc=netloc))
-            # Include port in Host header only when non-default (RFC 7230 §5.4).
-            _default_port = 80
-            host_header = f"{host}:{explicit_port}" if explicit_port and explicit_port != _default_port else host
-            request.headers["Host"] = host_header
-            response = super().send(request, *args, **kwargs)
-            # requests sets Response.url from the (IP-rewritten) request.url —
-            # restore the logical hostname so downstream consumers (e.g.
-            # career_page._fetch_and_scan's final_url) persist/compare domains,
-            # not connection IPs.
-            response.url = logical_url
-            return response
-        else:
-            # HTTPS: do not carry over a Host header from a previous HTTP hop.
-            request.headers.pop("Host", None)
+        # Rewrite the URL to the validated IP so urllib3 connects to exactly that address and never
+        # resolves the name again. The Host header keeps virtual hosting working; for HTTPS the
+        # original name is also handed to TLS (SNI and certificate check, see below).
+        logical_url = request.url
+        ip_host = f"[{safe_ip}]" if ":" in safe_ip else safe_ip
+        netloc  = f"{ip_host}:{explicit_port}" if explicit_port else ip_host
+        request.url = urlunparse(parsed._replace(netloc=netloc))
+        # Include port in Host header only when non-default (RFC 7230 §5.4).
+        default_port = 443 if parsed.scheme == "https" else 80
+        request.headers["Host"] = f"{host}:{explicit_port}" if explicit_port and explicit_port != default_port else host
+        if parsed.scheme == "https":
+            request._ssrf_tls_hostname = host
+        response = super().send(request, *args, **kwargs)
+        # requests sets Response.url from the (IP-rewritten) request.url —
+        # restore the logical hostname so downstream consumers (e.g.
+        # career_page._fetch_and_scan's final_url) persist/compare domains,
+        # not connection IPs.
+        response.url = logical_url
+        return response
 
-        return super().send(request, *args, **kwargs)
+    def build_connection_pool_key_attributes(self, request, verify, cert=None):
+        """HTTPS to a pinned IP: TLS still sends the real name (SNI) and checks the certificate against it."""
+        host_params, pool_kwargs = super().build_connection_pool_key_attributes(request, verify, cert)
+        tls_host = getattr(request, "_ssrf_tls_hostname", None)
+        if tls_host:
+            pool_kwargs = {**pool_kwargs, "server_hostname": tls_host, "assert_hostname": tls_host}
+        return host_params, pool_kwargs
 
 
 def make_safe_session() -> requests.Session:

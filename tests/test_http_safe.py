@@ -84,23 +84,25 @@ class TestSSRFAdapterHTTPS(unittest.TestCase):
                 adapter.send(req)
                 return req
 
-    def test_https_url_not_rewritten(self):
+    def test_https_url_rewritten_to_the_checked_ip(self):
         req = self._send("https://example.com/path")
-        self.assertIn("example.com", req.url)
-        self.assertNotIn("1.2.3.4", req.url)
+        self.assertIn("1.2.3.4", req.url)
+        self.assertNotIn("example.com", req.url)
 
-    def test_https_strips_stale_host_header_from_http_hop(self):
-        # Regression test for Pass 64: HTTP→HTTPS redirect must not carry over
-        # the Host header that SSRFAdapter set for the HTTP leg.
-        req = self._send(
-            "https://example.com/path",
-            extra_headers={"Host": "192.168.1.1"},  # stale header from HTTP hop
-        )
-        self.assertNotIn("Host", req.headers)
+    def test_https_host_header_is_the_real_name(self):
+        # Also replaces a stale Host header carried over from an HTTP hop (Pass 64).
+        req = self._send("https://example.com/path", extra_headers={"Host": "192.168.1.1"})
+        self.assertEqual(req.headers["Host"], "example.com")
 
-    def test_https_no_spurious_host_header_added(self):
+    def test_https_tls_checks_the_real_name(self):
         req = self._send("https://example.com/path")
-        self.assertNotIn("Host", req.headers)
+        _, kwargs = SSRFAdapter().build_connection_pool_key_attributes(req, True)
+        self.assertEqual(kwargs["server_hostname"], "example.com")
+        self.assertEqual(kwargs["assert_hostname"], "example.com")
+
+    def test_http_has_no_tls_name(self):
+        _, kwargs = SSRFAdapter().build_connection_pool_key_attributes(_make_request("http://example.com/"), True)
+        self.assertNotIn("server_hostname", kwargs)
 
 
 class TestSSRFAdapterBlocking(unittest.TestCase):
