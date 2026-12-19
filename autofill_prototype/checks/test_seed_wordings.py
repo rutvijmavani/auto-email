@@ -16,6 +16,10 @@ def seed(learned, profile=PROFILE):
 
 
 class SeedWordings(unittest.TestCase):
+    def test_a_wording_on_the_list_is_seeded(self):
+        self.assertTrue(seed_wordings.is_seeded("e-mail"))
+        self.assertFalse(seed_wordings.is_seeded("Something else"))
+
     def test_two_wordings_of_one_seeded_root_are_seeded_together(self):
         self.assertTrue(seed_wordings.seeded_together("email", "E-mail address"))
         self.assertFalse(seed_wordings.seeded_together("Email", "Phone"))
