@@ -122,7 +122,7 @@ def _catch_up_missed(gmail, user_id: int, last_history_id: "str | None") -> bool
 
     # Advance cursor only after all pages processed successfully
     try:
-        update_history_id(user_id, new_history_id)
+        update_history_id(user_id, new_history_id, email_address)
     except Exception as exc:
         logger.error("failed to update last_history_id user_id=%s: %s", user_id, exc)
 

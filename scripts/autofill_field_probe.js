@@ -68,9 +68,12 @@
       if (SKIP_TYPES.has(type) && !el.getAttribute('aria-haspopup')) return;
       const { label, from } = labelFor(el, el.getRootNode());
       const isChoice = type === 'radio' || type === 'checkbox';
-      const group = isChoice
-        ? textOf(el.closest('fieldset,[role="group"],[role="radiogroup"],[data-automation-id^="formField"]')
-          ?.querySelector('legend,label'))
+      const box = isChoice
+        ? el.closest('fieldset,[role="group"],[role="radiogroup"],[data-automation-id^="formField"]') : null;
+      // A group's own name first (aria-label / aria-labelledby), then the native legend / label.
+      const group = box
+        ? (clean(box.getAttribute('aria-label')) || byIds(el.getRootNode(), box.getAttribute('aria-labelledby'))
+          || textOf(box.querySelector('legend,label')))
         : '';
       fields.push({
         where,

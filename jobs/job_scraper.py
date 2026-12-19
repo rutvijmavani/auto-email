@@ -448,6 +448,9 @@ class PlaywrightScraper:
                 )
             )
             session = make_safe_session()   # its own, so no cookie outlives this browser context
+            # A page's WebSocket would connect from the browser itself, outside the checked session: mock
+            # every one and never connect it to a server, so nothing leaves the browser that way.
+            context.route_web_socket("**/*", lambda ws: ws.close())
             context.route("**/*", lambda route: PlaywrightScraper._fetch_through_safe_session(route, session))   # first page, redirects and subresources
             page = context.new_page()
             page.goto(url, wait_until="networkidle", timeout=timeout)

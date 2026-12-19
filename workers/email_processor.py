@@ -598,7 +598,7 @@ def _process_notification(raw_str: str, r) -> str:
                         start_id, user_id, history_id,
                     )
                     try:
-                        update_history_id(user_id, history_id)
+                        update_history_id(user_id, history_id, token_row["gmail_email"])
                     except Exception as update_exc:
                         logger.error("failed to reset history cursor user_id=%s: %s", user_id, update_exc)
                         return "retry"
@@ -644,7 +644,7 @@ def _process_notification(raw_str: str, r) -> str:
 
     # Advance the cursor only after all messages processed successfully
     try:
-        update_history_id(user_id, new_history_id)
+        update_history_id(user_id, new_history_id, token_row["gmail_email"])
     except Exception as exc:
         logger.error("failed to update last_history_id user_id=%s: %s", user_id, exc)
         # Non-fatal: worst case we reprocess the same messages on the next notification

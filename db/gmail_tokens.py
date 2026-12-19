@@ -62,15 +62,17 @@ def update_watch(user_id: int, watch_id: str, expires_at: str) -> None:
         """, (watch_id, expires_at, user_id))
 
 
-def update_history_id(user_id: int, history_id: str) -> None:
-    """Update the last processed historyId after handling a Pub/Sub notification."""
+def update_history_id(user_id: int, history_id: str, gmail_email: str) -> None:
+    """Update the last processed historyId after handling a Pub/Sub notification.
+    Only for the mailbox the work came from: if the user authorized another mailbox meanwhile,
+    the row now belongs to that one and this cursor must not overwrite its cursor."""
     with get_conn() as conn:
         conn.execute("""
             UPDATE gmail_tokens
             SET last_history_id = %s,
                 updated_at      = NOW()
-            WHERE user_id = %s
-        """, (history_id, user_id))
+            WHERE user_id = %s AND lower(gmail_email) = lower(%s)
+        """, (history_id, user_id, gmail_email))
 
 
 def get_token(user_id: int) -> "dict | None":
