@@ -22,6 +22,14 @@ class TestFetchJobDetail(unittest.TestCase):
         job = self.fetch({"items": [{"ExternalDescriptionStr": "<p>Build things</p>"}]})
         self.assertIn("Build things", job["description"])
 
+    def test_an_escaped_tag_inside_real_html_stays_as_text(self):
+        job = self.fetch({"items": [{"ExternalDescriptionStr": "<p>Use the &lt;String&gt; type</p>"}]})
+        self.assertIn("<String>", job["description"])
+
+    def test_markup_sent_wholly_escaped_is_read_as_markup(self):
+        job = self.fetch({"items": [{"ExternalDescriptionStr": "&lt;p&gt;Build things&lt;/p&gt;"}]})
+        self.assertEqual(job["description"], "Build things")
+
     def test_a_reply_that_is_not_the_expected_shape_keeps_the_teaser(self):
         for reply in (None, [], "text", {"items": None}, {"items": "x"}, {"items": []}, {"items": [None]},
                       {"items": ["text"]}, {"items": [[]]}):

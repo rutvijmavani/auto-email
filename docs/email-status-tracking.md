@@ -924,7 +924,7 @@ and return `"discard"`:
 except HttpError as exc:
     if exc.resp.status == 404:
         logger.warning("startHistoryId expired — resetting cursor to %s", history_id)
-        update_history_id(user_id, history_id)
+        update_history_id(user_id, history_id, token_row["gmail_email"])
         return "discard"   # missed messages unrecoverable; cursor now valid
     return "retry"
 ```
