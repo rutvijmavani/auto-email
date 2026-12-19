@@ -114,8 +114,7 @@ def set_role(email, role):
         raise AuthError("The role must be one of: %s." % ", ".join(ROLES))
     email = _clean_email(email)
     user = store.find_user_by_email(email)
-    promoting = user is not None and role == "admin" and user["role"] != "admin"
-    if user is None or not store.set_role(email, role, end_sessions=promoting):
+    if user is None or not store.set_role(email, role):
         raise AuthError("No user with that email.", 404)
 
 

@@ -404,7 +404,7 @@ class PlaywrightScraper:
     _DROPPED_RESPONSE_HEADERS = {"content-encoding", "content-length", "transfer-encoding", "connection"}
 
     @staticmethod
-    def _fetch_through_safe_session(route):
+    def _fetch_through_safe_session(route, session):
         """Every network request the browser makes is sent by the checked session, not by Chromium: the
         session resolves the host once, refuses private addresses and connects to that same address, so
         the check and the connection cannot disagree. Redirects are handed back to the browser, which
@@ -416,7 +416,7 @@ class PlaywrightScraper:
         try:
             headers = {k: v for k, v in request.headers.items()
                        if k.lower() not in PlaywrightScraper._DROPPED_REQUEST_HEADERS}
-            response = _get_safe_session().request(request.method, request.url, headers=headers,
+            response = session.request(request.method, request.url, headers=headers,
                                              data=request.post_data_buffer, allow_redirects=False, timeout=30)
         except Exception as e:
             logger.warning("Blocked or failed browser request %s: %s", request.url, e)
@@ -447,7 +447,8 @@ class PlaywrightScraper:
                     "Chrome/120.0.0.0 Safari/537.36"
                 )
             )
-            context.route("**/*", PlaywrightScraper._fetch_through_safe_session)   # first page, redirects and subresources
+            session = make_safe_session()   # its own, so no cookie outlives this browser context
+            context.route("**/*", lambda route: PlaywrightScraper._fetch_through_safe_session(route, session))   # first page, redirects and subresources
             page = context.new_page()
             page.goto(url, wait_until="networkidle", timeout=timeout)
 

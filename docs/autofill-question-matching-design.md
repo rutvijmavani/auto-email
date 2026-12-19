@@ -1767,6 +1767,9 @@ measured separately).
 `profile.json`, `learned.csv` and `pairs.csv` into the tables (wordings first, then pairs). It only
 adds or updates, so a second run is safe; it refuses a database without "test" in its name unless
 `--real-database` is given. Tested on the test database only; not yet run on the VM.
+The script and the files it reads (`autofill_prototype/`, with `tables.py` and `pg_storage.py`) are in the
+second pull request, not the first: run the import only after that one is merged, on the checkout that has
+them, with the data folder of the PC (`autofill_prototype/data/`) copied next to it.
 
 **Built 2026-12-16 (section 11.3, the link table), tested only on the test database:** a row is written
 when the admin answers "Same" and when a fill's picked question is kept for a new wording
