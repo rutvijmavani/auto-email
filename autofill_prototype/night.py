@@ -31,6 +31,7 @@ import numpy as np
 import torch
 
 import check_run
+import link_groups
 import matching
 import mismatch_report
 import model_store
@@ -150,7 +151,7 @@ def graph_relation(store, a, b, found):
     root = store.root_of.get(a.lower())
     if not root or root != store.root_of.get(b.lower()):
         return "different roots"
-    linked = any(r.get("picked") == "yes" for r in found)
+    linked = link_groups.link_between(a, b, store.storage.read_links())
     return "same root, direct link" if linked else "same root, no direct link"
 
 
@@ -208,6 +209,14 @@ def fix_old_marks():
         tables.write_pairs(rows)
 
 
+def judged_same(row, apart):
+    """The one rule for "this pair is joined": you said same, or Quora said same and Gemma does not
+    disagree. A pair you answered "different" (its key is in `apart`) is never joined."""
+    if pair_key(row["new"], row["saved"]) in apart:
+        return False
+    return row.get("admin") == "same" or (quora_verdict(row) == "same" and row.get("gemma") != "different")
+
+
 def join_judged_same():
     """Quora said "same" means one shared answer. Matching does it now, so this catches the pairs
     judged before that: it joins them. A pair you answered "different" (in either order), a pair Gemma
@@ -217,10 +226,7 @@ def join_judged_same():
     apart = {pair_key(r["new"], r["saved"]) for r in rows if r.get("admin") == "different"}
     joined = 0
     for r in rows:
-        decided_same = r.get("admin") == "same"
-        if not decided_same and (quora_verdict(r) != "same" or r.get("gemma") == "different"):
-            continue
-        if pair_key(r["new"], r["saved"]) in apart or {r["new"].lower(), r["saved"].lower()} & store.suspended:
+        if not judged_same(r, apart) or {r["new"].lower(), r["saved"].lower()} & store.suspended:
             continue
         note = store.join(r["new"], r["saved"])   # the same merge rule as when filling (design 3)
         if note.startswith("joined"):
@@ -231,15 +237,12 @@ def join_judged_same():
         print("%d judged-same pairs were joined" % joined)
 
 
-def decide(store, a, b, verdict, found):
+def decide(store, a, b, verdict):
     """Applies your answer to the saved questions."""
     store.load()
     if verdict == "same":
         return store.join(a, b)
-    linked = next((r for r in found if r.get("picked") == "yes"), None)
-    if linked:
-        return store.split(linked["new"], linked["saved"], True)
-    return store.split(a, b, False)
+    return store.split(a, b)
 
 
 def wrong_in_check(row):
@@ -314,7 +317,7 @@ def review_failed():
         verdict = settle(store, a, b, "same" if answer == "s" else "different")
         rows = tables.read_pairs()  # the server may have added pairs while you were reading
         found = pair_rows(rows, a, b)
-        note = decide(store, a, b, verdict, found)
+        note = decide(store, a, b, verdict)
         if not found:
             found = [{"new": a, "saved": b, "quora": model, "model": "check"}]
             rows += found
@@ -345,7 +348,7 @@ def review(rows):
         store.load()
         verdict = settle(store, r["new"], r["saved"], "same" if answer == "s" else "different")
         found = pair_rows(rows, r["new"], r["saved"])   # both orders carry the one answer
-        note = decide(store, r["new"], r["saved"], verdict, found)
+        note = decide(store, r["new"], r["saved"], verdict)
         for f in found:
             f["admin"] = verdict
         tables.save_pair_columns(found, "admin")

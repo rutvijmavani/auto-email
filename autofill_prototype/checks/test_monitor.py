@@ -37,10 +37,11 @@ class MonitorCheck(unittest.TestCase):
     def setUp(self):
         load()
         self.folder = tempfile.mkdtemp(prefix="autofill-monitor-")
-        self.saved = {name: getattr(tables, name) for name in ("DATA", "LEARNED", "PAIRS", "MONITOR")}
+        self.saved = {name: getattr(tables, name) for name in ("DATA", "LEARNED", "PAIRS", "LINKS", "MONITOR")}
         tables.DATA = self.folder
         tables.LEARNED = os.path.join(self.folder, "learned.csv")
         tables.PAIRS = os.path.join(self.folder, "pairs.csv")
+        tables.LINKS = os.path.join(self.folder, "links.csv")
         tables.MONITOR = os.path.join(self.folder, "monitor.csv")
         self.limits = (settings.MIN_APPEARANCES, settings.MIN_USERS)
         settings.MIN_APPEARANCES, settings.MIN_USERS = 1, 1

@@ -79,7 +79,7 @@ def decide(store, wording, verdict):
     blank answer. Either way its counts start again from zero."""
     note = "link restored"
     if verdict == "different":
-        note = store.give_own_root(wording)
+        note = store.leave_group(wording)
     store.restore(wording)
     store.storage.reset_monitor(wording)
     return note
