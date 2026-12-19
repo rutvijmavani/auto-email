@@ -70,6 +70,19 @@ def is_private_host(host: str) -> bool:
         return True  # treat unresolvable as private (fail closed)
 
 
+def is_public_http_url(url: str) -> bool:
+    """True only for an http(s) URL whose host resolves to public addresses.
+
+    For URLs a user typed in (e.g. /add-application) before the server fetches them.
+    """
+    try:
+        parsed = urlparse(url)
+        return parsed.scheme in ("http", "https") and bool(parsed.hostname) \
+            and not is_private_host(parsed.hostname)
+    except ValueError:
+        return False
+
+
 class SSRFAdapter(HTTPAdapter):
     """Closes the DNS-rebinding TOCTOU gap for outbound HTTP/HTTPS requests.
 

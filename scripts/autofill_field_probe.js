@@ -1,0 +1,124 @@
+// Autofill field probe (read-only). Paste into the DevTools console on a job application page.
+// Lists every form control with the label found for it, to judge how far a general
+// extraction gets (docs/autofill-design.md, section 5 step 1).
+// It never fills, clicks, submits or sends anything, and it never reads what you typed or picked.
+(() => {
+  const SELECTOR = [
+    'input', 'select', 'textarea', '[contenteditable="true"]',
+    '[role="combobox"]', '[role="listbox"]', '[role="textbox"]', '[role="spinbutton"]',
+    '[role="radio"]', '[role="checkbox"]', 'button[aria-haspopup]',
+  ].join(',');
+  const SKIP_TYPES = new Set(['hidden', 'submit', 'button', 'reset', 'image', 'password']);
+
+  const clean = (s) => (s || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+
+  // Text of an element without the controls inside it (their text can be the chosen answer).
+  const textOf = (el) => {
+    if (!el) return '';
+    const copy = el.cloneNode(true);
+    // Also custom dropdowns: their selected answer is shown in a button/textbox/popup trigger.
+    copy.querySelectorAll('input,select,textarea,button,[contenteditable],[role="listbox"],[role="combobox"],'
+      + '[role="button"],[role="textbox"],[aria-haspopup]')
+      .forEach((n) => n.remove());
+    return clean(copy.textContent);
+  };
+
+  const byIds = (root, ids) => clean((ids || '').split(/\s+/)
+    .map((id) => textOf(id && root.getElementById && root.getElementById(id))).join(' '));
+
+  const labelFor = (el, root) => {
+    const tries = [
+      ['label', el.labels && el.labels.length ? textOf(el.labels[0]) : ''],
+      ['aria-labelledby', byIds(root, el.getAttribute('aria-labelledby'))],
+      ['aria-label', el.tagName === 'BUTTON' ? '' : clean(el.getAttribute('aria-label'))],
+      ['legend', textOf(el.closest('fieldset') && el.closest('fieldset').querySelector('legend'))],
+      ['wrapper', textOf(el.closest('[data-automation-id^="formField"]')?.querySelector('label,legend'))],
+      ['placeholder', clean(el.getAttribute('placeholder'))],
+    ];
+    const hit = tries.find(([, text]) => text);
+    return hit ? { label: hit[1], from: hit[0] } : { label: '', from: 'none' };
+  };
+
+  // Opacity does not inherit in the computed style, but a fully transparent ancestor hides the control too.
+  const fadedOut = (el) => {
+    for (let node = el; node && node.nodeType === 1; node = node.parentElement) {
+      if (Number(getComputedStyle(node).opacity) === 0) return true;
+    }
+    return false;
+  };
+
+  const visibility = (el) => {
+    const style = getComputedStyle(el);
+    const box = el.getBoundingClientRect();
+    if (style.display === 'none' || style.visibility === 'hidden' || el.closest('[aria-hidden="true"]')) return 'hidden';
+    if (fadedOut(el) || box.width < 2 || box.height < 2) return 'invisible';
+    return 'visible';
+  };
+
+  const fields = [];
+  const blockedFrames = [];
+
+  const scan = (root, where) => {
+    root.querySelectorAll(SELECTOR).forEach((el) => {
+      // Our own extension's capture panel is not part of the application form.
+      if (el.closest('#job-capture-overlay, #job-capture-toggle')) return;
+      const type = (el.getAttribute('type') || el.getAttribute('role') || el.tagName).toLowerCase();
+      if (SKIP_TYPES.has(type) && !el.getAttribute('aria-haspopup')) return;
+      const { label, from } = labelFor(el, el.getRootNode());
+      const isChoice = type === 'radio' || type === 'checkbox';
+      const group = isChoice
+        ? textOf(el.closest('fieldset,[role="group"],[role="radiogroup"],[data-automation-id^="formField"]')
+          ?.querySelector('legend,label'))
+        : '';
+      fields.push({
+        where,
+        type,
+        label,
+        label_from: from,
+        group: group === label ? '' : group,
+        required: el.required || el.getAttribute('aria-required') === 'true',
+        visibility: visibility(el),
+        automation_id: el.getAttribute('data-automation-id')
+          || el.closest('[data-automation-id]')?.getAttribute('data-automation-id') || '',
+        autocomplete: el.getAttribute('autocomplete') || '',
+        name: el.getAttribute('name') || '',
+        // Native selects list their options; custom dropdowns only show them once opened.
+        options: el.tagName === 'SELECT' ? [...el.options].map((o) => clean(o.textContent)).slice(0, 50) : [],
+      });
+    });
+    root.querySelectorAll('*').forEach((el) => {
+      if (el.shadowRoot) scan(el.shadowRoot, `${where} > shadow`);
+      if (el.tagName !== 'IFRAME') return;
+      try {
+        if (el.contentDocument) scan(el.contentDocument, `${where} > iframe`);
+        else blockedFrames.push(el.src.split('?')[0]);
+      } catch (e) {
+        blockedFrames.push(el.src.split('?')[0]);
+      }
+    });
+  };
+
+  scan(document, 'page');
+
+  const shown = fields.filter((f) => f.visibility === 'visible');
+  const report = {
+    host: location.host,
+    step: clean(document.querySelector('h2, h1')?.textContent),
+    totals: {
+      fields: fields.length,
+      visible: shown.length,
+      visible_without_label: shown.filter((f) => !f.label && !f.group).length,
+    },
+    blocked_frames: blockedFrames,
+    fields,
+  };
+
+  console.table(fields.map(({ type, label, group, required, visibility: v, automation_id }) =>
+    ({ type, label, group, required, visibility: v, automation_id })));
+  console.log(report.totals, 'blocked frames:', blockedFrames);
+  if (typeof copy === 'function') {
+    copy(JSON.stringify(report, null, 2));
+    console.log('Report copied to the clipboard. Read it before sharing.');
+  }
+  return report.totals;
+})();

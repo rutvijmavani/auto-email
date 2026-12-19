@@ -12,7 +12,7 @@ Pub/Sub notification, calls history.list to find new message IDs, then for each:
   6. Updates applications.email_status + ats_company + ats_title, or writes to
      unmatched_emails when no application can be identified.
 
-Model: configured via EMAIL_LLM_PROVIDER in config.py ("gemini" default → gemma-4-26b-it
+Model: configured via EMAIL_LLM_PROVIDER in config.py ("gemini" default → gemma-4-26b-a4b-it
 via Google AI API; "local" → llama-server at LLM_BASE_URL). Single worker — email
 volume (~5-10/day) does not justify parallelism.
 

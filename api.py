@@ -7,7 +7,7 @@ import time
 from datetime import datetime, timezone
 
 import requests as _requests
-from flask import Flask, request, jsonify, make_response, redirect
+from flask import Flask, g, request, jsonify, make_response, redirect
 from dotenv import load_dotenv
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import Flow
@@ -22,6 +22,10 @@ from config import (
     HEAD_CHECK_ON_DEMAND,
     REDIS_EMAIL_PUSH,
 )
+from auth.flask_guard import bearer_token, require_role
+from auth.service import AuthError, sign_in, sign_out, sign_up
+from autofill_decision import service as decision_log
+from autofill_fill_log import service as fill_log
 from db.applications import add_application
 from db.connection import get_conn
 from db.gmail_tokens import upsert_token, update_watch
@@ -52,7 +56,7 @@ _API_KEY = os.environ.get('EXTENSION_API_KEY', '')
 
 def _cors(response):
     response.headers['Access-Control-Allow-Origin'] = '*'
-    response.headers['Access-Control-Allow-Headers'] = 'Content-Type, X-API-Key'
+    response.headers['Access-Control-Allow-Headers'] = 'Content-Type, X-API-Key, Authorization'
     response.headers['Access-Control-Allow-Methods'] = 'POST, GET, OPTIONS'
     return response
 
@@ -102,17 +106,56 @@ def log_error_endpoint():
     return '', 204
 
 
+@app.route('/auth/<action>', methods=['OPTIONS'])
+def auth_options(action):
+    return _cors_preflight()
+
+
+def _json_object():
+    """The request's JSON when it is an object; anything else (a list, a number, no JSON) counts as empty."""
+    data = request.get_json(silent=True)
+    return data if isinstance(data, dict) else {}
+
+
+def _auth_reply(work):
+    """Runs `work` and answers with its result, or with the AuthError's message and status."""
+    try:
+        return jsonify(work()), 200
+    except AuthError as e:
+        return jsonify({'error': str(e)}), e.status
+
+
+@app.route('/auth/sign-up', methods=['POST'])
+def auth_sign_up():
+    data = _json_object()
+    return _auth_reply(lambda: sign_up(data.get('email'), data.get('name'), data.get('password')))
+
+
+@app.route('/auth/sign-in', methods=['POST'])
+def auth_sign_in():
+    data = _json_object()
+    return _auth_reply(lambda: sign_in(data.get('email'), data.get('password')))
+
+
+@app.route('/auth/sign-out', methods=['POST'])
+def auth_sign_out():
+    return _auth_reply(lambda: sign_out(bearer_token()) or {'ok': True})
+
+
+@app.route('/auth/me', methods=['GET'])
+@require_role()
+def auth_me():
+    return jsonify(g.user)
+
+
 @app.route('/add-application', methods=['OPTIONS'])
 def add_application_options():
     return _cors(make_response('', 204))
 
 
 @app.route('/add-application', methods=['POST'])
+@require_role()
 def add_application_endpoint():
-    if _API_KEY and not hmac.compare_digest(request.headers.get('X-API-Key', ''), _API_KEY):
-        logger.warning("unauthorized request from origin=%r", request.headers.get('Origin', ''))
-        return jsonify({'error': 'unauthorized'}), 401
-
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         logger.warning("invalid payload — expected JSON object, got %s", type(data).__name__)
@@ -122,13 +165,7 @@ def add_application_endpoint():
     job_url   = (data.get('job_url')   or '').strip()
     job_title = (data.get('job_title') or '').strip() or None
     status    = data.get('status', 'active')
-    try:
-        user_id = int(data.get('user_id', 1))
-        if user_id <= 0:
-            raise ValueError
-    except (ValueError, TypeError):
-        logger.warning("rejected request — invalid user_id %r", data.get('user_id'))
-        return jsonify({'error': 'user_id must be a positive integer'}), 400
+    user_id = g.user['id']  # who is signed in, never what the request claims
 
     if not company:
         logger.warning("rejected request — missing company")
@@ -159,8 +196,29 @@ def add_application_endpoint():
         logger.info("added application id=%s company=%r user_id=%s status=%s", app_id, company, user_id, status)
     else:
         logger.info("duplicate application id=%s company=%r user_id=%s", app_id, company, user_id)
+    # The Submit popup's guesses, when it sent them: kept to measure how often the user corrects them.
+    # Also on a retry: the application may be saved while its first log write was not. The write keeps
+    # the first row it gets, so a retry never doubles it.
+    if data.get('decision') is not None:
+        decision_log.record(app_id, data['decision'], company, job_title)
 
     return jsonify({'id': app_id, 'created': created}), 201 if created else 200
+
+
+@app.route('/autofill/fills', methods=['POST'])
+@require_role()
+def autofill_fills_endpoint():
+    """The application log (design 11.8): the fills of a submitted application, numbers only."""
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not isinstance(data.get('fills'), list):
+        return jsonify({'error': 'fills must be a list'}), 400
+    user_id = g.user['id']  # who is signed in, never what the request claims
+    try:
+        new, skipped, taken = fill_log.record(user_id, data['fills'])
+    except Exception:
+        logger.error("fill log not written (user_id=%s)", user_id, exc_info=True)
+        return jsonify({'error': 'failed to save'}), 500
+    return jsonify({'new': new, 'skipped': skipped, 'taken': taken})   # the sender keeps whatever is not taken
 
 
 # ── Gmail Push Notifications ──────────────────────────────────────────────────

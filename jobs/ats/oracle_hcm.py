@@ -5,11 +5,16 @@
 # URL format: {slug}.fa.oraclecloud.com/hcmUI/CandidateExperience/
 #             en/sites/{site_id}/jobs
 
+import html
 import json
 import logging
 from datetime import datetime
+
+import requests
+
 from config import ORACLE_HCM_MAX_PAGES
 from jobs.ats.base import fetch_json
+from jobs.utils import clean_html
 from logger import get_logger
 
 logger = get_logger(__name__)
@@ -30,23 +35,24 @@ from jobs.ats.fetch_report import (  # noqa: E402
 #   Standard: {slug}.fa.oraclecloud.com                (JPMorgan)
 #   Regional: {slug}.fa.{region}.oraclecloud.com       (Goldman Sachs → us2)
 #   OCS:      {slug}.fa.ocs.oraclecloud.com            (Akamai, Nokia)
+def _host(slug, region, ocs=False):
+    """Tenant host: ocs → {slug}.fa.ocs.oraclecloud.com, region → {slug}.fa.{region}.oraclecloud.com,
+    neither → {slug}.fa.oraclecloud.com."""
+    if ocs:
+        return f"{slug}.fa.ocs.oraclecloud.com"
+    if region:
+        return f"{slug}.fa.{region}.oraclecloud.com"
+    return f"{slug}.fa.oraclecloud.com"
+
+
 def _build_oracle_url(slug, region, site_id, limit, offset, ocs=False):
     """Build Oracle HCM API URL handling optional region/OCS subdomain.
 
     IMPORTANT: limit and offset must be inside the finder value
     as semicolon-separated params, NOT as separate URL params.
     Verified via browser XHR inspection on jpmc.fa.oraclecloud.com
-
-    ocs=True  → host is {slug}.fa.ocs.oraclecloud.com  (OCS cluster tenants)
-    region    → host is {slug}.fa.{region}.oraclecloud.com (regional tenants)
-    neither   → host is {slug}.fa.oraclecloud.com
     """
-    if ocs:
-        host = f"{slug}.fa.ocs.oraclecloud.com"
-    elif region:
-        host = f"{slug}.fa.{region}.oraclecloud.com"
-    else:
-        host = f"{slug}.fa.oraclecloud.com"
+    host = _host(slug, region, ocs)
     # Build finder value with limit+offset embedded
     from urllib.parse import quote
     finder = (
@@ -68,13 +74,18 @@ def _build_oracle_url(slug, region, site_id, limit, offset, ocs=False):
 
 def _build_careers_url(slug, region, site_id, ocs=False):
     """Build Oracle HCM careers page URL."""
-    if ocs:
-        host = f"{slug}.fa.ocs.oraclecloud.com"
-    elif region:
-        host = f"{slug}.fa.{region}.oraclecloud.com"
-    else:
-        host = f"{slug}.fa.oraclecloud.com"
+    host = _host(slug, region, ocs)
     return f"https://{host}/hcmUI/CandidateExperience/en/sites/{site_id}/jobs"
+
+
+def _build_detail_url(slug, region, site_id, req_id, ocs=False):
+    """One job's full record (verified without cookies on jpmc.fa.oraclecloud.com, 2026-12-12)."""
+    from urllib.parse import quote
+    finder = f'ById;Id="{req_id}",siteNumber={site_id}'
+    return (
+        f"https://{_host(slug, region, ocs)}/hcmRestApi/resources/latest/"
+        f"recruitingCEJobRequisitionDetails?onlyData=true&finder={quote(finder)}"
+    )
 
 
 def detect(company, domain):
@@ -176,12 +187,7 @@ def _discover_site_id(slug, region, ocs=False):
     Returns the SiteNumber of the first active external site, or "" on failure.
     Typical values: "CX_1", "CX_1001", "CX_MAIN", "ERlive" …
     """
-    if ocs:
-        host = f"{slug}.fa.ocs.oraclecloud.com"
-    elif region:
-        host = f"{slug}.fa.{region}.oraclecloud.com"
-    else:
-        host = f"{slug}.fa.oraclecloud.com"
+    host = _host(slug, region, ocs)
 
     url = f"https://{host}/hcmRestApi/resources/latest/recruitingCESites?onlyData=true"
     data = fetch_json(url, platform="oracle_hcm")
@@ -360,7 +366,48 @@ def _normalize(job, company, slug_info, slug, site_id):
         "location":      location,
         "posted_at":     posted_at,
         "job_id":        str(req_id) if req_id else "",
-        "description":   job.get("ShortDescriptionStr", ""),  # teaser only — full description pending
+        "description":   job.get("ShortDescriptionStr", ""),  # teaser; fetch_job_detail() replaces it
         "ats":           "oracle_hcm",
         "_country_code": country_code,
+        "_detail_url":   (_build_detail_url(slug, region, site_id, req_id, ocs=ocs)
+                          if req_id and site_id else ""),
     }
+
+
+# Description-bearing fields of the detail record, in reading order.
+_DESCRIPTION_FIELDS = (
+    "CorporateDescriptionStr", "OrganizationDescriptionStr", "ExternalDescriptionStr",
+    "ExternalResponsibilitiesStr", "ExternalQualificationsStr",
+)
+
+
+def fetch_job_detail(job):
+    """
+    Fill the full description from Oracle's job-detail record (the listing holds a teaser only).
+    Called only for NEW jobs. Title, location and date are already set from the listing.
+
+    job must hold _detail_url (set by _normalize). Returns the job unchanged when the request
+    fails or the record holds no text, so the teaser stays.
+    """
+    url = job.get("_detail_url", "")
+    if not url:
+        return job
+
+    try:
+        data = fetch_json(url, platform="oracle_hcm")
+    except requests.exceptions.RequestException as e:   # fetch_json handles only timeouts and connection errors
+        logger.warning("oracle_hcm: job detail request failed (%s): %s", url, e)
+        return job
+    items = data.get("items") if isinstance(data, dict) else None
+    record = items[0] if isinstance(items, list) and items else None
+    if not isinstance(record, dict):
+        return job   # malformed reply: keep the teaser
+
+    parts = [html.unescape(v) for v in (record.get(f) for f in _DESCRIPTION_FIELDS) if isinstance(v, str) and v]
+    text  = clean_html("\n\n".join(p for p in parts if p))   # (empty parts are already left out)
+    if not text:
+        return job
+
+    job = dict(job)
+    job["description"] = text
+    return job
