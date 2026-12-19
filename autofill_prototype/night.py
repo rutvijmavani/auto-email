@@ -38,6 +38,7 @@ import model_store
 import monitor
 import monitor_report
 import notify
+import seed_wordings
 import tables
 
 GEMMA_MODEL = os.environ.get("AUTOFILL_GEMMA", "gemma-4-26b-a4b-it")
@@ -151,8 +152,11 @@ def graph_relation(store, a, b, found):
     root = store.root_of.get(a.lower())
     if not root or root != store.root_of.get(b.lower()):
         return "different roots"
-    linked = link_groups.link_between(a, b, store.storage.read_links())
-    return "same root, direct link" if linked else "same root, no direct link"
+    if link_groups.link_between(a, b, store.storage.read_links()):
+        return "same root, direct link"
+    if seed_wordings.seeded_together(a, b):
+        return "same root, through the seed list (a Different needs a manual fix)"
+    return "same root, no direct link"
 
 
 def ask(question="One answer fits both?"):

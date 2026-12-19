@@ -259,6 +259,9 @@ class Store:
         if not root or root != self.root_of.get(b.lower()):
             return ""
         link = link_groups.link_between(a, b, self.storage.read_links())
+        if link is None and seed_wordings.seeded_together(a, b):
+            return ("they share an answer through the seed list: find which entry is wrong, take it off the list "
+                    "(AUTOFILL_SEED_WORDINGS) and move it to its own root by hand")
         if link is None:
             return "they share an answer through other questions, with no link between them: review them by hand"
         self.storage.remove_link(*link)

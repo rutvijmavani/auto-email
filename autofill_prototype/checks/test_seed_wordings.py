@@ -16,6 +16,11 @@ def seed(learned, profile=PROFILE):
 
 
 class SeedWordings(unittest.TestCase):
+    def test_two_wordings_of_one_seeded_root_are_seeded_together(self):
+        self.assertTrue(seed_wordings.seeded_together("email", "E-mail address"))
+        self.assertFalse(seed_wordings.seeded_together("Email", "Phone"))
+        self.assertFalse(seed_wordings.seeded_together("Email", "Something else"))
+
     def test_missing_wording_gets_a_link(self):
         learned = []
         self.assertTrue(seed(learned))
