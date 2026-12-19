@@ -1,4 +1,4 @@
-"""Copy the autofill files (profile.json, learned.csv, pairs.csv) into Postgres. Run it by hand.
+"""Copy the autofill files (profile.json, learned.csv, links.csv, pairs.csv) into Postgres. Run it by hand.
 
 It only adds and updates rows, so running it again is safe. It never deletes and never changes the files.
 It refuses a database whose name does not contain "test" unless you add --real-database.
@@ -22,13 +22,16 @@ logger = get_logger(__name__)
 
 def import_files(files, database, check=True):
     """Copy everything `files` holds into `database` (two storages with the same methods).
-    Returns how many profile answers, wordings and pairs each side has afterwards."""
+    Returns how many profile answers, wordings, links and pairs each side has afterwards."""
     profile, learned, pairs = files.read_profile(), files.read_learned(), files.read_pairs()
+    links = files.read_links()
     database.write_profile(profile)
     database.write_learned(learned)  # the wordings first: a pair points at two of them
+    database.write_links(links)  # the links too: the data on the PC must keep who was joined to whom
     database.write_pairs(pairs)
     counts = {"answers": (len(profile), len(database.read_profile())),
               "wordings": (len(learned), len(database.read_learned())),
+              "links": (len(links), len(database.read_links())),
               "pairs": (len(pairs), len(database.read_pairs()))}
     if check:
         wrong = {name: n for name, n in counts.items() if n[1] < n[0]}

@@ -131,14 +131,29 @@ class PostgresStorage:
                    WHERE n.text = %s AND s.text = %s AND n.wording_id <> s.wording_id
                    ON CONFLICT DO NOTHING""", (new, saved))
 
-    def remove_links(self, wording):
-        """The wording left its group: the admin answered "Different", so its links are deleted (11.3)."""
+    def read_links(self):
+        """Every link as (new text, saved text), the same shape the files give."""
+        with get_conn() as conn:
+            rows = conn.execute(
+                """SELECT n.text AS new, s.text AS saved FROM autofill_link l
+                   JOIN autofill_wording n ON n.wording_id = l.new_wording_id
+                   JOIN autofill_wording s ON s.wording_id = l.saved_wording_id
+                   ORDER BY l.new_wording_id, l.saved_wording_id""").fetchall()
+        return [(r["new"], r["saved"]) for r in rows]
+
+    def remove_link(self, new, saved):
+        """The admin answered "Different" on this pair: only this one link row is deleted (11.3)."""
         with get_conn() as conn:
             conn.execute(
                 """DELETE FROM autofill_link
                    WHERE new_wording_id = (SELECT wording_id FROM autofill_wording WHERE text = %s)
-                      OR saved_wording_id = (SELECT wording_id FROM autofill_wording WHERE text = %s)""",
-                (wording, wording))
+                     AND saved_wording_id = (SELECT wording_id FROM autofill_wording WHERE text = %s)""",
+                (new, saved))
+
+    def write_links(self, links):
+        """Adds the links that are not there yet; like the other writes it never deletes."""
+        for new, saved in links:
+            self.add_link(new, saved)
 
     # ------------------------------------------------------------------ vectors (pgvector, 4.2)
     def has_vectors(self):

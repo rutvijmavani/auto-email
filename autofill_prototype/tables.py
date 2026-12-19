@@ -10,6 +10,7 @@ import os
 import re
 
 import derived
+import link_groups
 import seed_wordings
 from profile_defaults import DEFAULTS
 from monitor import add_event, zero_row
@@ -19,6 +20,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.environ.get("AUTOFILL_DATA_DIR", os.path.join(HERE, "data"))
 LEARNED = os.path.join(DATA, "learned.csv")
 LEARNED_COLS = ["wording", "root", "suspended"]
+LINKS = os.path.join(DATA, "links.csv")
+LINK_COLS = ["new", "saved"]
 PAIRS = os.path.join(DATA, "pairs.csv")
 MONITOR = os.path.join(DATA, "monitor.csv")
 MONITOR_COLS = ["user", "wording", "appearances", "changes", "last_from", "last_to", "last_method"]
@@ -112,12 +115,21 @@ class FileStorage:
                 r["suspended"] = "yes" if suspended else ""
         write(LEARNED, LEARNED_COLS, rows)
 
-    # Links (11.3) exist only in the database; the files keep just the root of each wording.
-    def add_link(self, new, saved):
-        pass
+    # Links (11.3): one row per join, "new" joined to "saved".
+    def read_links(self):
+        return [(r["new"], r["saved"]) for r in read(LINKS)]
 
-    def remove_links(self, wording):
-        pass
+    def add_link(self, new, saved):
+        links = self.read_links()
+        if (new, saved) not in links and new.lower() != saved.lower():
+            write(LINKS, LINK_COLS, [{"new": n, "saved": s} for n, s in links + [(new, saved)]])
+
+    def remove_link(self, new, saved):
+        """Only this one link goes; the others stay."""
+        write(LINKS, LINK_COLS, [{"new": n, "saved": s} for n, s in self.read_links() if (n, s) != (new, saved)])
+
+    def write_links(self, links):
+        write(LINKS, LINK_COLS, [{"new": n, "saved": s} for n, s in links])
 
     def read_pairs(self):
         return read_pairs()
@@ -239,29 +251,45 @@ class Store:
         self.storage.add_link(a, b)
         return "joined" + ("; the two stored answers differ, so it is blank until you answer again" if clash else "")
 
-    def split(self, new, saved, direct):
-        """Admin said "different" for two questions that share an answer."""
-        root, row = self.root_of.get(new.lower()), self.row(new.lower())
-        if not root or root != self.root_of.get(saved.lower()):
+    def split(self, a, b):
+        """Admin said "different" for two questions that share an answer (design 11.3): only the link
+        between them is removed, and the group falls apart along the links that are left. With no link
+        between them, nobody knows which link is wrong: that is left for you to review."""
+        root = self.root_of.get(a.lower())
+        if not root or root != self.root_of.get(b.lower()):
             return ""
-        if not direct or row is None:
-            return "they share an answer through other questions: separate them by hand in learned.csv"
-        return self.give_own_root(new)
+        link = link_groups.link_between(a, b, self.storage.read_links())
+        if link is None:
+            return "they share an answer through other questions, with no link between them: review them by hand"
+        self.storage.remove_link(*link)
+        side = link_groups.connected(link[0], self.storage.read_links())
+        if link[1].lower() in side:
+            return "that link is removed, but they are still joined through other questions: review them by hand"
+        return self._move_to_new_root(side)
 
-    def give_own_root(self, wording):
-        """The wording leaves its group for a root of its own, blank; the answer stays with the old name."""
-        row = self.row(wording.lower())
-        if row is None:
+    def leave_group(self, wording):
+        """The monitor's "different": the links this wording was joined by are removed, and it leaves with
+        whatever is still linked to it."""
+        for new, saved in self.storage.read_links():
+            if new.lower() == wording.lower():
+                self.storage.remove_link(new, saved)
+        return self._move_to_new_root(link_groups.connected(wording, self.storage.read_links()))
+
+    def _move_to_new_root(self, moving):
+        """These wordings (lower case) leave their group for one new, blank root; the answer stays with the old
+        name, unless one of them wrote it: then it moves with them (the value-origin rule, 4.2)."""
+        rows = [r for r in self.learned if r["wording"].lower() in moving]
+        if not rows:
             return ""
-        old, origin = row["root"], self.origins.get(row["root"], {})
-        row["root"] = self.next_root()
-        self.root_of[wording.lower()] = row["root"]
+        old = rows[0]["root"]
+        origin, new_root = self.origins.get(old, {}), self.next_root()
+        for r in rows:
+            r["root"] = new_root
+            self.root_of[r["wording"].lower()] = new_root
         self.save_learned()
-        self.storage.remove_links(row["wording"])
-        if origin.get("written_by", "").lower() != wording.lower():
+        if origin.get("written_by", "").lower() not in moving:
             return "separated"
-        # the answer this wording wrote goes with it; the old group gets what it had before, or stays blank
-        self.set_value(row["root"], str(self.profile.get(old) or ""))
+        self.set_value(new_root, str(self.profile.get(old) or ""))
         self.set_value(old, origin.get("previous", ""))
         return "separated; the answer written through it moved with it" + (
             "" if origin.get("previous") else " (the old group has no earlier answer, so it is blank)")

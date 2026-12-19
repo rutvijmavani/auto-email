@@ -95,8 +95,9 @@ class ServerCheck(unittest.TestCase):
     @staticmethod
     def start():
         """A fresh profile and nothing learned."""
-        if os.path.exists(os.path.join(DATA, "pairs.csv")):
-            os.remove(os.path.join(DATA, "pairs.csv"))
+        for name in ("pairs.csv", "links.csv"):
+            if os.path.exists(os.path.join(DATA, name)):
+                os.remove(os.path.join(DATA, name))
         answers = {field: value for field, value, _ in PROFILE}
         profile_file.write_profile(DATA, dict(answers, jobs=JOBS))
         tables.write(tables.LEARNED, ["wording", "root"],
@@ -183,12 +184,34 @@ class ServerCheck(unittest.TestCase):
         self.save(("Notice period", "2 weeks", False, ""), ("When can you start?", "", False, ""))
         self.fill("When can you start?")
         store = tables.Store()
-        self.assertEqual(store.join("Notice period", "When can you start?"), "joined")
+        self.assertEqual(store.join("When can you start?", "Notice period"), "joined")
         self.assertEqual(self.fill("When can you start?")[0]["value"], "2 weeks")
         store = tables.Store()
-        self.assertEqual(store.split("When can you start?", "Notice period", True), "separated")
+        self.assertEqual(store.split("When can you start?", "Notice period"), "separated")
         self.assertEqual(self.fill("When can you start?")[0]["value"], "")
         self.assertEqual(self.fill("Notice period")[0]["value"], "2 weeks")
+
+    def test_different_removes_only_that_link_and_the_rest_stay_together(self):
+        for text in ("Start date?", "Notice period", "Available from?"):
+            self.save((text, "", False, ""))
+            self.fill(text)
+        store = tables.Store()
+        store.join("Start date?", "Notice period")      # Start date? was joined to Notice period
+        store.join("Notice period", "Available from?")  # Notice period was joined to Available from?
+        store.split("Start date?", "Notice period")
+        again = tables.Store()
+        self.assertNotEqual(again.root_of["start date?"], again.root_of["notice period"])
+        self.assertEqual(again.root_of["notice period"], again.root_of["available from?"])
+
+    def test_different_with_no_link_between_them_changes_nothing(self):
+        for text in ("Start date?", "Notice period", "Available from?"):
+            self.save((text, "", False, ""))
+            self.fill(text)
+        store = tables.Store()
+        store.join("Start date?", "Notice period")
+        store.join("Notice period", "Available from?")
+        self.assertIn("no link", tables.Store().split("Start date?", "Available from?"))
+        self.assertEqual(len({tables.Store().root_of[t] for t in ("start date?", "notice period", "available from?")}), 1)
 
     def test_join_with_two_different_answers_leaves_it_blank(self):
         self.save(("Notice period", "2 weeks", False, ""), ("When can you start?", "June", False, ""))
