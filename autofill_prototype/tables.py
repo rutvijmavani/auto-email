@@ -276,7 +276,11 @@ class Store:
         for new, saved in self.storage.read_links():
             if new.lower() == wording.lower():
                 self.storage.remove_link(new, saved)
-        return self._move_to_new_root(link_groups.connected(wording, self.storage.read_links()))
+        note = self._move_to_new_root(link_groups.connected(wording, self.storage.read_links()))
+        if seed_wordings.is_seeded(wording):
+            note += ("; it is on the seed list, so it goes back to its seeded root when the data loads: "
+                     "take it off the list (AUTOFILL_SEED_WORDINGS) by hand if it is wrong")
+        return note
 
     def _move_to_new_root(self, moving):
         """These wordings (lower case) leave their group for one new, blank root; the answer stays with the old

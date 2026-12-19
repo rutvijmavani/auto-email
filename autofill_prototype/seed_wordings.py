@@ -27,6 +27,11 @@ def seeds():
     return out
 
 
+def is_seeded(wording):
+    """True when the wording is on the seed list."""
+    return wording.lower() in {w.lower() for w, _ in seeds()}
+
+
 def seeded_together(a, b):
     """True when both wordings are on the seed list under one root: that is why they share an answer."""
     roots = {}
