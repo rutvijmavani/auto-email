@@ -47,6 +47,7 @@ def file_storage(folder):
     tables.DATA = folder
     tables.LEARNED = os.path.join(folder, "learned.csv")
     tables.PAIRS = os.path.join(folder, "pairs.csv")
+    tables.LINKS = os.path.join(folder, "links.csv")
     return tables.FileStorage()
 
 
@@ -68,9 +69,10 @@ class StorageCase(unittest.TestCase):
         self.user = make_user()
         self.folder = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.folder, True)
-        self.saved = (tables.DATA, tables.LEARNED, tables.PAIRS)
+        self.saved = (tables.DATA, tables.LEARNED, tables.PAIRS, tables.LINKS)
         self.addCleanup(lambda: (setattr(tables, "DATA", self.saved[0]), setattr(tables, "LEARNED", self.saved[1]),
-                                 setattr(tables, "PAIRS", self.saved[2])))
+                                 setattr(tables, "PAIRS", self.saved[2]),
+                                 setattr(tables, "LINKS", self.saved[3])))
         self.pg = PostgresStorage(self.user)
         self.files = file_storage(self.folder)
 
@@ -98,7 +100,7 @@ class TestSameRulesOnBothStorages(StorageCase):
             seed(storage)
             tables.Store(storage).join("Full Name", "Legal Full Name")
             store = tables.Store(storage)
-            note = store.split("Full Name", "Legal Full Name", True)
+            note = store.split("Full Name", "Legal Full Name")
             store = tables.Store(storage)
             results.append((note, store.root_of["full name"] != store.root_of["legal full name"]))
         self.assertEqual(results[0], results[1])
@@ -114,9 +116,10 @@ class TestValueRemembersItsOrigin(StorageCase):
     """Design 4.2 / 11.4: an answer remembers the wording that wrote it and the value it replaced."""
     ROOTS = [{"wording": "Need sponsorship?", "root": "q7"}, {"wording": "Visa help needed?", "root": "q7"}]
 
-    def start(self, storage):
+    def start(self, storage, new="Visa help needed?", saved="Need sponsorship?"):
         storage.write_profile({"q7": "Yes"})
         storage.write_learned([dict(r) for r in self.ROOTS])
+        storage.add_link(new, saved)       # `new` was joined to `saved`; the split-off side is `new`
         store = tables.Store(storage)
         store.set_value("q7", "No", "Visa help needed?")      # the user typed No on the second wording
         return tables.Store(storage)
@@ -125,7 +128,7 @@ class TestValueRemembersItsOrigin(StorageCase):
         for storage in (self.files, self.pg):
             store = self.start(storage)
             self.assertEqual(store.origins["q7"], {"written_by": "Visa help needed?", "previous": "Yes"})
-            note = store.split("Visa help needed?", "Need sponsorship?", True)
+            note = store.split("Visa help needed?", "Need sponsorship?")
             self.assertIn("moved with it", note)
             after = tables.Store(storage)
             self.assertEqual(after.value("q7"), "Yes")
@@ -136,15 +139,16 @@ class TestValueRemembersItsOrigin(StorageCase):
     def test_without_an_earlier_value_the_old_group_is_blank(self):
         storage = self.pg
         storage.write_learned([dict(r) for r in self.ROOTS])
+        storage.add_link("Visa help needed?", "Need sponsorship?")
         store = tables.Store(storage)
         store.set_value("q7", "No", "Visa help needed?")
-        note = tables.Store(storage).split("Visa help needed?", "Need sponsorship?", True)
+        note = tables.Store(storage).split("Visa help needed?", "Need sponsorship?")
         self.assertIn("blank", note)
         self.assertEqual(tables.Store(storage).value("q7"), "")
 
     def test_splitting_another_wording_leaves_the_value_alone(self):
-        store = self.start(self.pg)
-        self.assertEqual(store.split("Need sponsorship?", "Visa help needed?", True), "separated")
+        store = self.start(self.pg, new="Need sponsorship?", saved="Visa help needed?")
+        self.assertEqual(store.split("Need sponsorship?", "Visa help needed?"), "separated")
         self.assertEqual(tables.Store(self.pg).value("q7"), "No")
 
     def test_database_keeps_the_layout_of_the_design(self):
@@ -221,7 +225,7 @@ class TestPostgresWordings(StorageCase):
 
 
 class TestLinks(StorageCase):
-    """11.3: a row says who was joined to whom, its status follows the wording, "Different" deletes it."""
+    """11.3: a row says who was joined to whom, its status follows the wording, "Different" deletes only that link."""
 
     def links(self):
         with get_conn() as conn:
@@ -248,22 +252,25 @@ class TestLinks(StorageCase):
         self.pg.set_suspended("Full Name", False)
         self.assertEqual(self.links()[0][2], "in use")
 
-    def test_different_deletes_the_link_and_the_training_row_stays(self):
+    def test_different_deletes_only_that_link_and_the_training_row_stays(self):
         with get_conn() as conn:
             ids = {r["text"]: r["wording_id"] for r in conn.execute("SELECT text, wording_id FROM autofill_wording")}
         self.pg.write_pairs([{"new": "Full Name", "saved": "Legal Full Name", "score_new_first": "0.9",
                               "score_saved_first": "0.9", "quora": "same", "model": "m", "picked": "yes"}])
-        tables.Store(self.pg).split("Full Name", "Legal Full Name", True)
+        tables.Store(self.pg).split("Full Name", "Legal Full Name")
         self.assertEqual(self.links(), [])
         with get_conn() as conn:
             kept = conn.execute("SELECT count(*) AS n FROM autofill_training WHERE new_wording_id = %s",
                                 (ids["Full Name"],)).fetchone()["n"]
         self.assertEqual(kept, 1)
 
-    def test_files_keep_no_links_and_do_not_fail(self):
+    def test_files_keep_the_same_links_as_the_database(self):
         seed(self.files)
         tables.Store(self.files).join("Full Name", "Legal Full Name")
-        tables.Store(self.files).split("Full Name", "Legal Full Name", True)
+        self.assertEqual(self.files.read_links(), [("Full Name", "Legal Full Name")])
+        self.assertEqual(self.pg.read_links(), self.files.read_links())
+        tables.Store(self.files).split("Full Name", "Legal Full Name")
+        self.assertEqual(self.files.read_links(), [])
 
 
 class TestWordingMonitorOnBothStorages(StorageCase):
@@ -470,12 +477,14 @@ class TestImportFiles(StorageCase):
         self.files.write_pairs([{"new": "Full Name", "saved": "Legal Full Name", "score_new_first": "0.410",
                                  "score_saved_first": "", "quora": "different", "model": "m", "picked": "",
                                  "gemma": "", "admin": "", "learned": ""}])
+        self.files.add_link("Full Name", "Legal Full Name")
 
     def test_everything_arrives_and_a_second_run_changes_nothing(self):
         self.fill_files()
         total = len(self.pg.read_learned()) + not_yet_there(self.pg, LEARNED)   # starting wordings of 4.1 stay
         first = import_files(self.files, self.pg)
-        self.assertEqual(first, {"answers": (len(PROFILE), len(PROFILE)), "wordings": (5, total), "pairs": (1, 1)})
+        self.assertEqual(first, {"answers": (len(PROFILE), len(PROFILE)), "wordings": (5, total), "links": (1, 1),
+                                 "pairs": (1, 1)})
         self.assertEqual(import_files(self.files, self.pg), first)
         self.assertEqual(self.pg.read_profile(), PROFILE)
         kept = {(r["wording"], r["root"]) for r in self.pg.read_learned()}
