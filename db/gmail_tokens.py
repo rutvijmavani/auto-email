@@ -6,6 +6,7 @@ All callers work with plaintext tokens — encryption/decryption is handled here
 """
 
 import os
+from datetime import datetime
 
 from cryptography.fernet import Fernet
 
@@ -36,16 +37,23 @@ def _decrypt(ciphertext: str) -> str:
 
 
 def upsert_token(user_id: int, gmail_email: str, refresh_token: str) -> None:
-    """Store (or replace) the OAuth refresh token for a user."""
+    """Store (or replace) the OAuth refresh token for a user.
+    The history cursor belongs to one mailbox: re-authorizing the same mailbox keeps it, connecting a
+    different one clears it (and its timestamp), so the new mailbox starts its own instead of being
+    compared with the old mailbox's numbers. (In an UPDATE, gmail_tokens.gmail_email is the old value.)"""
     token_enc = _encrypt(refresh_token)
     with get_conn() as conn:
         conn.execute("""
             INSERT INTO gmail_tokens (user_id, gmail_email, refresh_token_enc, updated_at)
             VALUES (%s, %s, %s, NOW())
             ON CONFLICT (user_id) DO UPDATE
-                SET gmail_email       = EXCLUDED.gmail_email,
-                    refresh_token_enc = EXCLUDED.refresh_token_enc,
-                    updated_at        = NOW()
+                SET last_history_id    = CASE WHEN lower(gmail_tokens.gmail_email) = lower(EXCLUDED.gmail_email)
+                                              THEN gmail_tokens.last_history_id END,
+                    history_updated_at = CASE WHEN lower(gmail_tokens.gmail_email) = lower(EXCLUDED.gmail_email)
+                                              THEN gmail_tokens.history_updated_at END,
+                    gmail_email        = EXCLUDED.gmail_email,
+                    refresh_token_enc  = EXCLUDED.refresh_token_enc,
+                    updated_at         = NOW()
         """, (user_id, gmail_email, token_enc))
     logger.info("upserted gmail token for user_id=%s email=%s", user_id, gmail_email)
 
@@ -70,12 +78,16 @@ _CURSOR_ADVANCES = ("CASE WHEN last_history_id IS NULL OR last_history_id !~ '^[
                     "ELSE last_history_id::numeric < %s::numeric END")
 
 
-def update_history_id(user_id: int, history_id: str, gmail_email: str) -> bool:
+def update_history_id(user_id: int, history_id: str, gmail_email: str,
+                      observed_at: "datetime | None" = None) -> bool:
     """Move the saved historyId forward after handling a Pub/Sub notification or a recovery.
     The cursor never moves backward: a delayed item that carries an older snapshot than live
     processing has already saved leaves the cursor (and history_updated_at) as they are.
     Only for the mailbox the work came from: if the user authorized another mailbox meanwhile,
     the row now belongs to that one and this cursor must not overwrite its cursor.
+    observed_at: a time taken BEFORE the cursor value was read from Gmail. It is saved as history_updated_at
+    (recovery lists mail from that time on), so mail that arrived between the read and the save is not skipped.
+    None means "now", which is only right when the cursor was read at this moment.
     Returns False when nothing was written (that is, the mailbox was replaced)."""
     history_id = str(history_id)
     if not history_id.isdigit():
@@ -84,10 +96,10 @@ def update_history_id(user_id: int, history_id: str, gmail_email: str) -> bool:
         return conn.execute(f"""
             UPDATE gmail_tokens
             SET last_history_id    = CASE WHEN {_CURSOR_ADVANCES} THEN %s ELSE last_history_id END,
-                history_updated_at = CASE WHEN {_CURSOR_ADVANCES} THEN NOW() ELSE history_updated_at END,
+                history_updated_at = CASE WHEN {_CURSOR_ADVANCES} THEN COALESCE(%s, NOW()) ELSE history_updated_at END,
                 updated_at         = NOW()
             WHERE user_id = %s AND lower(gmail_email) = lower(%s)
-        """, (history_id, history_id, history_id, user_id, gmail_email)).rowcount == 1
+        """, (history_id, history_id, history_id, observed_at, user_id, gmail_email)).rowcount == 1
 
 
 def get_token(user_id: int) -> "dict | None":

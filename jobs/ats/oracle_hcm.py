@@ -382,7 +382,9 @@ _DESCRIPTION_FIELDS = (
 )
 
 
-_ESCAPED_MARKUP_START = re.compile(r"\s*&lt;/?[a-zA-Z]")
+# Only real HTML tag names: a field that opens with a literal like "&lt;String&gt;" is plain text.
+_ESCAPED_MARKUP_START = re.compile(
+    r"\s*&lt;/?(?:p|br|div|span|ul|ol|li|b|i|u|em|strong|h[1-6])\b", re.IGNORECASE)
 
 
 def _field_text(value):

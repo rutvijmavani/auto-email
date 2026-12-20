@@ -52,10 +52,14 @@ def _build_gmail_service(token_row: dict):
     return build("gmail", "v1", credentials=creds, cache_discovery=False)
 
 
-def _enqueue_message(email_address: str, history_id: str, msg_id: str) -> None:
-    """Hand one message to email_processor exactly as a Pub/Sub notification would."""
+def _enqueue_message(email_address: str, history_id: str, msg_id: str, user_id: int,
+                     observed_at: datetime) -> None:
+    """Hand one message to email_processor like a Pub/Sub notification, plus who queued it (user_id: the
+    worker drops it if the mailbox belongs to another account by then) and when the cursor was read
+    (observed_at: saved with the cursor)."""
     get_redis().lpush(REDIS_EMAIL_PUSH, json.dumps({
         "email": email_address, "history_id": history_id, "msg_id": msg_id,
+        "user_id": user_id, "observed_at": observed_at.isoformat(),
     }))
 
 
@@ -71,7 +75,7 @@ def _outage_start(since: "datetime | None") -> datetime:
 
 
 def _reconcile_expired_cursor(gmail, user_id: int, email_address: str, current_history_id: str,
-                              since: "datetime | None") -> bool:
+                              since: "datetime | None", observed_at: datetime) -> bool:
     """Gmail no longer keeps the saved cursor (404), so the missed interval cannot be replayed from it.
     Do what is still possible: queue the INBOX messages that arrived since the outage began (newest
     GMAIL_RECONCILE_MAX_MESSAGES of them), then move the cursor to Gmail's current one so renewal can go on.
@@ -88,12 +92,12 @@ def _reconcile_expired_cursor(gmail, user_id: int, email_address: str, current_h
     ids = [m["id"] for m in listed.get("messages", []) if m.get("id")]
     try:
         for msg_id in reversed(ids):   # Gmail lists newest first; the worker is FIFO, so queue oldest first
-            _enqueue_message(email_address, current_history_id, msg_id)
+            _enqueue_message(email_address, current_history_id, msg_id, user_id, observed_at)
     except Exception as exc:
         logger.error("could not queue recovered messages user_id=%s: %s", user_id, exc)
         return False
     try:
-        written = update_history_id(user_id, current_history_id, email_address)
+        written = update_history_id(user_id, current_history_id, email_address, observed_at)
     except Exception as exc:
         logger.error("failed to reset last_history_id user_id=%s: %s", user_id, exc)
         return False
@@ -123,6 +127,7 @@ def _catch_up_missed(gmail, user_id: int, last_history_id: "str | None",
         logger.info("no last_history_id for user_id=%s — skipping gap catch-up", user_id)
         return True
 
+    observed_at = datetime.now(timezone.utc)   # before any cursor is read from Gmail, so it is never later than them
     try:
         profile = gmail.users().getProfile(userId="me").execute()
     except HttpError as exc:
@@ -146,7 +151,8 @@ def _catch_up_missed(gmail, user_id: int, last_history_id: "str | None",
             resp = req.execute()
         except HttpError as exc:
             if exc.resp.status == 404:   # the saved cursor is too old for Gmail to replay from
-                return _reconcile_expired_cursor(gmail, user_id, email_address, str(profile["historyId"]), since)
+                return _reconcile_expired_cursor(gmail, user_id, email_address, str(profile["historyId"]), since,
+                                             observed_at)
             logger.warning("history.list failed during catch-up user_id=%s: %s", user_id, exc)
             return False
 
@@ -160,7 +166,7 @@ def _catch_up_missed(gmail, user_id: int, last_history_id: "str | None",
                 msg_id = added.get("message", {}).get("id")
                 if not msg_id:
                     continue
-                _enqueue_message(email_address, new_history_id, msg_id)
+                _enqueue_message(email_address, new_history_id, msg_id, user_id, observed_at)
                 message_count += 1
 
         page_token = resp.get("nextPageToken")
@@ -175,7 +181,7 @@ def _catch_up_missed(gmail, user_id: int, last_history_id: "str | None",
 
     # Advance cursor only after all pages processed successfully
     try:
-        update_history_id(user_id, new_history_id, email_address)
+        update_history_id(user_id, new_history_id, email_address, observed_at)
     except Exception as exc:
         logger.error("failed to update last_history_id user_id=%s: %s", user_id, exc)
 

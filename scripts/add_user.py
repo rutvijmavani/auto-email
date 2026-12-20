@@ -175,6 +175,9 @@ def main() -> int:
         print("\nExisting session file migration (run on SERVER):\n")
         print(f"  mv data/careershift_session.json data/careershift_session_{uid}.json")
 
+    print("\nSign-in password (the account cannot sign in until it has one; it asks, nothing is shown):\n")
+    print(f"  python scripts/auth_admin.py set-password {args.email}")
+
     print("\nCareerShift session setup (run on LOCAL machine, then SCP to server):\n")
     print(f"  python careershift/auth_njit.py --user-id {uid}")
     print(f"  scp data/careershift_session_{uid}.json opc@<server>:/home/opc/mail/data/")

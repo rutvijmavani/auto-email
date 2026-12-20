@@ -534,6 +534,14 @@ def _process_message(gmail, user_id: int, gmail_email: str, message_id: str) -> 
 
 # ── Notification processing ────────────────────────────────────────────────────
 
+def _parse_time(value) -> "datetime | None":
+    """An ISO time written by renew_gmail_watch, or None when absent or unreadable."""
+    try:
+        return datetime.fromisoformat(value) if value else None
+    except (TypeError, ValueError):
+        return None
+
+
 def _process_notification(raw_str: str, r) -> str:
     """
     Expand one Pub/Sub notification into individual Gmail messages and process each.
@@ -569,6 +577,14 @@ def _process_notification(raw_str: str, r) -> str:
 
     user_id = token_row["user_id"]
 
+    # Recovery work names the account that queued it. If the mailbox belongs to another account now,
+    # this work must not run with that account's applications and credentials.
+    queued_by = payload.get("user_id")
+    if queued_by is not None and queued_by != user_id:
+        logger.warning("mailbox %s moved from user_id=%s to user_id=%s since this was queued — discarding",
+                       email_address, queued_by, user_id)
+        return "discard"
+
     # Build an authenticated Gmail service
     try:
         gmail = _build_gmail_service(token_row)
@@ -598,7 +614,9 @@ def _process_notification(raw_str: str, r) -> str:
     if direct_msg_id:
         message_ids = [direct_msg_id]
         new_history_id = history_id
+        observed_at = _parse_time(payload.get("observed_at"))   # when the sender read that cursor
     else:
+        observed_at = datetime.now(timezone.utc)   # before history.list reads the new cursor
         start_id = token_row.get("last_history_id") or history_id
         message_ids = []
         new_history_id = history_id
@@ -663,7 +681,7 @@ def _process_notification(raw_str: str, r) -> str:
 
     # Advance the cursor only after all messages processed successfully
     try:
-        update_history_id(user_id, new_history_id, token_row["gmail_email"])
+        update_history_id(user_id, new_history_id, token_row["gmail_email"], observed_at)
     except Exception as exc:
         logger.error("failed to update last_history_id user_id=%s: %s", user_id, exc)
         # Non-fatal: worst case we reprocess the same messages on the next notification
