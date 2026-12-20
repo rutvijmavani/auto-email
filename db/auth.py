@@ -35,12 +35,13 @@ def set_role(email, role):
 
 def insert_session(token_hash, user_id, days, password_hash, role):
     """Starts a sign-in only while the user still has the password AND the role it was checked with.
-    Returns False when either changed meanwhile (a reset, or a grant of admin), so no session outlives them."""
+    Also requires the account to still be active, so a disable that lands mid sign-in issues no token.
+    Returns False when any of these changed meanwhile (a reset, a grant of admin, a disable), so no session outlives them."""
     with get_conn() as conn:
         return conn.execute(
             "INSERT INTO auth_session (token_hash, user_id, expires_at) "
             "SELECT %s, id, NOW() + make_interval(days => %s) FROM users "
-            "WHERE id = %s AND password_hash = %s AND role = %s FOR SHARE",
+            "WHERE id = %s AND password_hash = %s AND role = %s AND is_active FOR SHARE",
             (token_hash, days, user_id, password_hash, role)).rowcount == 1
 
 

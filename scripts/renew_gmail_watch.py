@@ -60,7 +60,7 @@ def _enqueue_message(email_address: str, history_id: str, msg_id: str) -> None:
 
 
 def _outage_start(since: "datetime | None") -> datetime:
-    """Earliest message time worth recovering: when the cursor was last written, but never older than the
+    """Earliest message time worth recovering: when the cursor last moved forward, but never older than the
     configured maximum age. Mail from before the outage was already seen (or is not ours to re-read)."""
     floor = datetime.now(timezone.utc) - timedelta(days=GMAIL_RECONCILE_MAX_AGE_DAYS)
     if since is None:
@@ -87,7 +87,7 @@ def _reconcile_expired_cursor(gmail, user_id: int, email_address: str, current_h
         return False
     ids = [m["id"] for m in listed.get("messages", []) if m.get("id")]
     try:
-        for msg_id in ids:
+        for msg_id in reversed(ids):   # Gmail lists newest first; the worker is FIFO, so queue oldest first
             _enqueue_message(email_address, current_history_id, msg_id)
     except Exception as exc:
         logger.error("could not queue recovered messages user_id=%s: %s", user_id, exc)
@@ -254,7 +254,7 @@ def main() -> int:
         # Catch up on any missed emails before renewing (gap coverage).
         # If catch-up fails, skip renewal: renewing would advance the history
         # cursor past un-processed messages, losing them permanently.
-        if not _catch_up_missed(gmail, user_id, token_row.get("last_history_id"), token_row.get("updated_at")):
+        if not _catch_up_missed(gmail, user_id, token_row.get("last_history_id"), token_row.get("history_updated_at")):
             logger.error(
                 "catch-up failed for user_id=%s — skipping watch renewal to avoid losing messages",
                 user_id,

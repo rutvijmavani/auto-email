@@ -1073,6 +1073,9 @@ def init_db():
             updated_at        TIMESTAMPTZ DEFAULT NOW()
         )
     """)
+    # history_updated_at: when last_history_id last moved forward (updated_at also changes on re-authorization
+    # and watch renewal, so it cannot say how far back mail may be missing). NULL = unknown.
+    c.execute("ALTER TABLE gmail_tokens ADD COLUMN IF NOT EXISTS history_updated_at TIMESTAMPTZ")
 
     # unmatched_emails: job-related emails where the matching funnel returned
     # 0 candidates. Surfaced in the daily digest so the user can manually act.

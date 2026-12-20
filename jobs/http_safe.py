@@ -167,7 +167,8 @@ class SSRFAdapter(HTTPAdapter):
         request.url = urlunparse(parsed._replace(netloc=netloc))
         # Include port in Host header only when non-default (RFC 7230 §5.4).
         default_port = 443 if parsed.scheme == "https" else 80
-        request.headers["Host"] = f"{host}:{explicit_port}" if explicit_port and explicit_port != default_port else host
+        authority = f"[{host}]" if ":" in host else host   # an IPv6 literal keeps its brackets, with or without a port
+        request.headers["Host"] = f"{authority}:{explicit_port}" if explicit_port and explicit_port != default_port else authority
         if parsed.scheme == "https":
             request._ssrf_tls_hostname = host
         try:

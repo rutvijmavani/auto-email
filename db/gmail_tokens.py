@@ -64,18 +64,30 @@ def update_watch(user_id: int, watch_id: str, expires_at: str, gmail_email: str)
         """, (watch_id, expires_at, user_id, gmail_email)).rowcount == 1
 
 
+# True when the stored cursor is absent, not a number, or older than the new one. CASE keeps the cast
+# from running on a value that is not numeric.
+_CURSOR_ADVANCES = ("CASE WHEN last_history_id IS NULL OR last_history_id !~ '^[0-9]+$' THEN TRUE "
+                    "ELSE last_history_id::numeric < %s::numeric END")
+
+
 def update_history_id(user_id: int, history_id: str, gmail_email: str) -> bool:
-    """Update the last processed historyId after handling a Pub/Sub notification.
+    """Move the saved historyId forward after handling a Pub/Sub notification or a recovery.
+    The cursor never moves backward: a delayed item that carries an older snapshot than live
+    processing has already saved leaves the cursor (and history_updated_at) as they are.
     Only for the mailbox the work came from: if the user authorized another mailbox meanwhile,
     the row now belongs to that one and this cursor must not overwrite its cursor.
     Returns False when nothing was written (that is, the mailbox was replaced)."""
+    history_id = str(history_id)
+    if not history_id.isdigit():
+        raise ValueError(f"Gmail historyId is not a number: {history_id!r}")
     with get_conn() as conn:
-        return conn.execute("""
+        return conn.execute(f"""
             UPDATE gmail_tokens
-            SET last_history_id = %s,
-                updated_at      = NOW()
+            SET last_history_id    = CASE WHEN {_CURSOR_ADVANCES} THEN %s ELSE last_history_id END,
+                history_updated_at = CASE WHEN {_CURSOR_ADVANCES} THEN NOW() ELSE history_updated_at END,
+                updated_at         = NOW()
             WHERE user_id = %s AND lower(gmail_email) = lower(%s)
-        """, (history_id, user_id, gmail_email)).rowcount == 1
+        """, (history_id, history_id, history_id, user_id, gmail_email)).rowcount == 1
 
 
 def get_token(user_id: int) -> "dict | None":
@@ -124,7 +136,7 @@ def get_all_tokens() -> list:
     with get_conn() as conn:
         rows = conn.execute("""
             SELECT user_id, gmail_email, refresh_token_enc,
-                   watch_id, watch_expires_at, last_history_id, updated_at
+                   watch_id, watch_expires_at, last_history_id, history_updated_at
             FROM gmail_tokens
         """).fetchall()
     result = []
