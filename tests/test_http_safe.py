@@ -134,6 +134,49 @@ class TestSSRFAdapterHTTPS(unittest.TestCase):
         self.assertNotIn("server_hostname", kwargs)
 
 
+class TestAddressFallback(unittest.TestCase):
+    """A name with several checked addresses: a failed connect moves on to the next, nothing else does."""
+
+    def _send(self, transport):
+        adapter = SSRFAdapter()
+        req = _make_request("https://example.com/p")
+        two = [(socket.AF_INET, socket.SOCK_STREAM, 0, "", ("1.1.1.1", 0)),
+               (socket.AF_INET, socket.SOCK_STREAM, 0, "", ("2.2.2.2", 0))]
+        with patch("jobs.http_safe.socket.getaddrinfo", return_value=two):
+            with patch.object(type(adapter).__mro__[1], "send", transport):
+                return adapter.send(req)
+
+    def test_a_refused_connection_tries_the_next_checked_address(self):
+        from urllib3.exceptions import NewConnectionError
+        urls = []
+
+        def transport(self, request, *a, **k):
+            urls.append(request.url)
+            if len(urls) == 1:
+                raise requests.exceptions.ConnectionError(
+                    MagicMock(reason=NewConnectionError(None, "refused")))
+            return MagicMock()
+        self._send(transport)
+        self.assertEqual(urls, ["https://1.1.1.1/p", "https://2.2.2.2/p"])
+
+    def test_a_failure_after_connecting_is_not_repeated(self):
+        calls = []
+
+        def transport(self, request, *a, **k):
+            calls.append(request.url)
+            raise requests.exceptions.ConnectionError("connection reset while sending")
+        with self.assertRaises(requests.exceptions.ConnectionError):
+            self._send(transport)
+        self.assertEqual(len(calls), 1)
+
+    def test_a_trailing_dot_name_is_checked_without_the_dot(self):
+        request = _make_request("https://example.com./p")
+        request._ssrf_tls_hostname = "example.com."
+        _, kwargs = SSRFAdapter().build_connection_pool_key_attributes(request, True)
+        self.assertEqual(kwargs["server_hostname"], "example.com")
+        self.assertEqual(kwargs["assert_hostname"], "example.com")
+
+
 class TestRedirectCookies(unittest.TestCase):
     """Whole path: session -> SSRFAdapter -> redirect to another public host. A cookie one host sets
     must not be sent to the other (it would be if cookies were filed under the pinned IP)."""

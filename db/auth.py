@@ -65,11 +65,6 @@ def delete_session(token_hash):
         conn.execute("DELETE FROM auth_session WHERE token_hash = %s", (token_hash,))
 
 
-def delete_expired_sessions():
-    with get_conn() as conn:
-        conn.execute("DELETE FROM auth_session WHERE expires_at <= NOW()")
-
-
 def record_failed_signin(email):
     with get_conn() as conn:
         conn.execute("INSERT INTO auth_failed_signin (email) VALUES (lower(%s))", (email,))
@@ -80,6 +75,14 @@ def count_recent_failed_signins(email, minutes):
         return conn.execute(
             "SELECT COUNT(*) AS n FROM auth_failed_signin WHERE email = lower(%s) "
             "AND failed_at > NOW() - make_interval(mins => %s)", (email, minutes)).fetchone()["n"]
+
+
+def purge_stale_auth_rows(failed_window_minutes):
+    """Housekeeping: expired sign-ins, and failed attempts older than the lockout window (they no longer count)."""
+    with get_conn() as conn:
+        conn.execute("DELETE FROM auth_session WHERE expires_at <= NOW()")
+        conn.execute("DELETE FROM auth_failed_signin WHERE failed_at <= NOW() - make_interval(mins => %s)",
+                     (failed_window_minutes,))
 
 
 def clear_failed_signins(email):

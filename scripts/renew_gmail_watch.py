@@ -29,7 +29,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from db.gmail_tokens import get_all_tokens, update_watch, update_history_id
 from logger import get_logger, init_logging
 from workers.redis_client import get_redis
-from config import GMAIL_RECONCILE_MAX_MESSAGES, REDIS_EMAIL_PUSH
+from config import GMAIL_RECONCILE_MAX_AGE_DAYS, GMAIL_RECONCILE_MAX_MESSAGES, REDIS_EMAIL_PUSH
 
 init_logging("renew_gmail_watch")
 logger = get_logger(__name__)
@@ -59,24 +59,47 @@ def _enqueue_message(email_address: str, history_id: str, msg_id: str) -> None:
     }))
 
 
-def _reconcile_expired_cursor(gmail, user_id: int, email_address: str, current_history_id: str) -> bool:
+def _outage_start(since: "datetime | None") -> datetime:
+    """Earliest message time worth recovering: when the cursor was last written, but never older than the
+    configured maximum age. Mail from before the outage was already seen (or is not ours to re-read)."""
+    floor = datetime.now(timezone.utc) - timedelta(days=GMAIL_RECONCILE_MAX_AGE_DAYS)
+    if since is None:
+        return floor
+    if since.tzinfo is None:
+        since = since.replace(tzinfo=timezone.utc)
+    return max(since, floor)
+
+
+def _reconcile_expired_cursor(gmail, user_id: int, email_address: str, current_history_id: str,
+                              since: "datetime | None") -> bool:
     """Gmail no longer keeps the saved cursor (404), so the missed interval cannot be replayed from it.
-    Do what is still possible: queue the newest INBOX messages for processing (the processor only writes
-    for applications they match), then move the cursor to Gmail's current one so renewal can go on.
-    Returns False on any error, leaving the cursor and the watch untouched for the next run."""
+    Do what is still possible: queue the INBOX messages that arrived since the outage began (newest
+    GMAIL_RECONCILE_MAX_MESSAGES of them), then move the cursor to Gmail's current one so renewal can go on.
+    The processor drops a message dated before the application it matches (see _match_candidates).
+    Returns False on any error or when the mailbox was replaced meanwhile, leaving the watch untouched."""
+    after = int(_outage_start(since).timestamp())
     try:
         listed = gmail.users().messages().list(
-            userId="me", labelIds=["INBOX"], maxResults=GMAIL_RECONCILE_MAX_MESSAGES).execute()
+            userId="me", labelIds=["INBOX"], q=f"after:{after}",
+            maxResults=GMAIL_RECONCILE_MAX_MESSAGES).execute()
     except HttpError as exc:
         logger.warning("messages.list failed during reconcile user_id=%s: %s", user_id, exc)
         return False
     ids = [m["id"] for m in listed.get("messages", []) if m.get("id")]
-    for msg_id in ids:
-        _enqueue_message(email_address, current_history_id, msg_id)
     try:
-        update_history_id(user_id, current_history_id, email_address)
+        for msg_id in ids:
+            _enqueue_message(email_address, current_history_id, msg_id)
+    except Exception as exc:
+        logger.error("could not queue recovered messages user_id=%s: %s", user_id, exc)
+        return False
+    try:
+        written = update_history_id(user_id, current_history_id, email_address)
     except Exception as exc:
         logger.error("failed to reset last_history_id user_id=%s: %s", user_id, exc)
+        return False
+    if not written:
+        logger.warning("mailbox of user_id=%s was replaced during reconcile: leaving it to the new connection",
+                       user_id)
         return False
     logger.warning("history cursor expired for user_id=%s: queued the newest %d INBOX message(s), "
                    "cursor reset to %s; older messages from the outage are not recoverable",
@@ -84,7 +107,8 @@ def _reconcile_expired_cursor(gmail, user_id: int, email_address: str, current_h
     return True
 
 
-def _catch_up_missed(gmail, user_id: int, last_history_id: "str | None") -> bool:
+def _catch_up_missed(gmail, user_id: int, last_history_id: "str | None",
+                     since: "datetime | None" = None) -> bool:
     """
     After renewing a watch, call history.list from last_history_id to enqueue
     any messages that arrived since the last processing cycle (gap coverage).
@@ -122,7 +146,7 @@ def _catch_up_missed(gmail, user_id: int, last_history_id: "str | None") -> bool
             resp = req.execute()
         except HttpError as exc:
             if exc.resp.status == 404:   # the saved cursor is too old for Gmail to replay from
-                return _reconcile_expired_cursor(gmail, user_id, email_address, str(profile["historyId"]))
+                return _reconcile_expired_cursor(gmail, user_id, email_address, str(profile["historyId"]), since)
             logger.warning("history.list failed during catch-up user_id=%s: %s", user_id, exc)
             return False
 
@@ -230,7 +254,7 @@ def main() -> int:
         # Catch up on any missed emails before renewing (gap coverage).
         # If catch-up fails, skip renewal: renewing would advance the history
         # cursor past un-processed messages, losing them permanently.
-        if not _catch_up_missed(gmail, user_id, token_row.get("last_history_id")):
+        if not _catch_up_missed(gmail, user_id, token_row.get("last_history_id"), token_row.get("updated_at")):
             logger.error(
                 "catch-up failed for user_id=%s — skipping watch renewal to avoid losing messages",
                 user_id,
@@ -247,7 +271,11 @@ def main() -> int:
             expires_ms  = int(watch["expiration"])
             new_expires = datetime.fromtimestamp(expires_ms / 1000, tz=timezone.utc).isoformat()
             new_watch_id = str(watch["historyId"])
-            update_watch(user_id, new_watch_id, new_expires)
+            if not update_watch(user_id, new_watch_id, new_expires, gmail_email):
+                logger.warning("mailbox of user_id=%s was replaced during renewal: watch not recorded "
+                               "(the new connection starts its own)", user_id)
+                errors += 1
+                continue
             logger.info(
                 "watch renewed for user_id=%s email=%s new_expires=%s",
                 user_id, gmail_email, new_expires,

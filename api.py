@@ -413,7 +413,7 @@ def oauth_callback():
         ).execute()
         expires_ms  = int(watch["expiration"])
         expires_at  = datetime.fromtimestamp(expires_ms / 1000, tz=timezone.utc).isoformat()
-        update_watch(user_id, str(watch["historyId"]), expires_at)
+        update_watch(user_id, str(watch["historyId"]), expires_at, gmail_email)
         logger.info(
             "oauth/callback: watch started for user_id=%s email=%s expires=%s",
             user_id, gmail_email, expires_at,

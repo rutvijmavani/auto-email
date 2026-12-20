@@ -82,6 +82,7 @@ def sign_up(email, name, password):
 def sign_in(email, password):
     email = _clean_email(email)
     password = _text(password, "password")
+    store.purge_stale_auth_rows(AUTH_FAILED_WINDOW_MINUTES)   # runs at every sign-in: no separate cron job to forget
     if store.count_recent_failed_signins(email, AUTH_FAILED_WINDOW_MINUTES) >= AUTH_MAX_FAILED_SIGNINS:
         raise AuthError("Too many wrong passwords. Try again in %d minutes." % AUTH_FAILED_WINDOW_MINUTES, 429)
     user = store.find_user_by_email(email)

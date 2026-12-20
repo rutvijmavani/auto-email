@@ -394,7 +394,7 @@ def _field_text(value):
         return clean_html(value)
     if _ESCAPED_MARKUP_START.match(value):
         return clean_html(html.unescape(value))
-    return html.unescape(clean_html(value))
+    return html.unescape(clean_html(value)).strip()   # a field that is only "&nbsp;" decodes to blank: leave it out
 
 
 def fetch_job_detail(job):

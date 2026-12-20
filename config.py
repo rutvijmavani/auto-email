@@ -642,6 +642,9 @@ REDIS_EMAIL_PUSH       = "queue:email:push"        # LIST — incoming Pub/Sub e
 # When Gmail no longer holds the saved history cursor (HTTP 404), the watch renewal re-reads this many of the
 # newest INBOX messages instead, so a long outage does not leave the watch unrenewed and the interval unread.
 GMAIL_RECONCILE_MAX_MESSAGES = int(os.getenv("GMAIL_RECONCILE_MAX_MESSAGES", "200"))
+# ...and never reads further back than this (Gmail keeps history about a week), nor before the last time the
+# mailbox's cursor was written, so mail from before the outage is not sent through classification.
+GMAIL_RECONCILE_MAX_AGE_DAYS = int(os.getenv("GMAIL_RECONCILE_MAX_AGE_DAYS", "7"))
 REDIS_EMAIL_DLQ        = "queue:email:dlq"         # LIST — dead-letter queue for failed email jobs (≤200)
 REDIS_CYCLE_START      = "cycle:start"             # STRING — Unix ts of today's cycle start
 REDIS_FEED_VERIFY_PREFIX = "verify:feed"           # STRING per company — set NX with TTL JOBVITE_FEED_VERIFY_INTERVAL_H; present = checked recently

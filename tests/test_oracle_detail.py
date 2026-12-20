@@ -30,6 +30,9 @@ class TestFetchJobDetail(unittest.TestCase):
         job = self.fetch({"items": [{"ExternalDescriptionStr": "&lt;p&gt;Build things&lt;/p&gt;"}]})
         self.assertEqual(job["description"], "Build things")
 
+    def test_a_field_that_decodes_to_blank_is_left_out(self):
+        self.assertEqual(oracle_hcm._field_text("&nbsp;"), "")
+
     def test_an_escaped_literal_in_a_plain_text_field_stays_text(self):
         job = self.fetch({"items": [{"ExternalDescriptionStr": "Use the &lt;String&gt; type"}]})
         self.assertIn("<String>", job["description"])

@@ -17,6 +17,7 @@ from urllib.parse import urlparse, urlunparse
 
 import requests
 from requests.adapters import HTTPAdapter
+from urllib3.exceptions import ConnectTimeoutError, NewConnectionError
 
 # Chrome-impersonated fetching (docs/discovery-pipeline-hardening.md Part 2) —
 # curl_cffi matches Chrome's TLS fingerprint (JA3) + HTTP/2, which plain urllib3
@@ -83,6 +84,15 @@ def is_public_http_url(url: str) -> bool:
         return False
 
 
+def _failed_before_connecting(exc) -> bool:
+    """True when the error is a failure to open the connection (refused, unreachable, connect timeout),
+    so no request bytes can have left; anything later (TLS, read, reset) is not safe to repeat."""
+    if isinstance(exc, requests.exceptions.ConnectTimeout):
+        return True
+    reason = getattr(exc.args[0], "reason", None) if exc.args else None
+    return isinstance(reason, (NewConnectionError, ConnectTimeoutError))
+
+
 class SSRFAdapter(HTTPAdapter):
     """Closes the DNS-rebinding TOCTOU gap for outbound HTTP/HTTPS requests.
 
@@ -122,7 +132,7 @@ class SSRFAdapter(HTTPAdapter):
         if not addrs:
             raise requests.exceptions.ConnectionError(f"SSRF: no DNS results for {host!r}")
 
-        safe_ip = None
+        safe_ips = []
         for _fam, _typ, _prt, _can, sockaddr in addrs:
             ip = ipaddress.ip_address(sockaddr[0])
             if any(ip in net for net in _PRIVATE_NETS):
@@ -132,12 +142,24 @@ class SSRFAdapter(HTTPAdapter):
                 raise requests.exceptions.ConnectionError(
                     f"SSRF: {host!r} resolves to IPv4-mapped private {ip}"
                 )
-            if safe_ip is None:
-                safe_ip = sockaddr[0]
+            if sockaddr[0] not in safe_ips:
+                safe_ips.append(sockaddr[0])
 
-        # Rewrite the URL to the validated IP so urllib3 connects to exactly that address and never
-        # resolves the name again. The Host header keeps virtual hosting working; for HTTPS the
-        # original name is also handed to TLS (SNI and certificate check, see below).
+        # Try each checked address in resolver order, as urllib3 would have (a dual-stack name whose first
+        # address is unreachable still works). Only a failed CONNECT moves on: nothing was sent yet.
+        for index, safe_ip in enumerate(safe_ips):
+            try:
+                return self._send_pinned(request, parsed, host, explicit_port, safe_ip, args, kwargs)
+            except (requests.exceptions.ConnectTimeout, requests.exceptions.ConnectionError) as exc:
+                if index == len(safe_ips) - 1 or not _failed_before_connecting(exc):
+                    raise
+
+    def _send_pinned(self, request, parsed, host, explicit_port, safe_ip, args, kwargs):
+        """One attempt against one checked address; the request is put back as the caller built it afterwards.
+
+        The URL is rewritten to the validated IP so urllib3 connects to exactly that address and never
+        resolves the name again. The Host header keeps virtual hosting working; for HTTPS the original
+        name is also handed to TLS (SNI and certificate check, see below)."""
         logical_url = request.url
         logical_host_header = request.headers.get("Host")
         ip_host = f"[{safe_ip}]" if ":" in safe_ip else safe_ip
@@ -167,7 +189,7 @@ class SSRFAdapter(HTTPAdapter):
     def build_connection_pool_key_attributes(self, request, verify, cert=None):
         """HTTPS to a pinned IP: TLS still sends the real name (SNI) and checks the certificate against it."""
         host_params, pool_kwargs = super().build_connection_pool_key_attributes(request, verify, cert)
-        tls_host = getattr(request, "_ssrf_tls_hostname", None)
+        tls_host = (getattr(request, "_ssrf_tls_hostname", None) or "").rstrip(".")   # "example.com." checks as "example.com"
         if tls_host:
             pool_kwargs = {**pool_kwargs, "server_hostname": tls_host, "assert_hostname": tls_host}
         return host_params, pool_kwargs

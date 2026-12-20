@@ -50,29 +50,32 @@ def upsert_token(user_id: int, gmail_email: str, refresh_token: str) -> None:
     logger.info("upserted gmail token for user_id=%s email=%s", user_id, gmail_email)
 
 
-def update_watch(user_id: int, watch_id: str, expires_at: str) -> None:
-    """Store the Gmail watch ID and expiry after calling gmail.users.watch()."""
+def update_watch(user_id: int, watch_id: str, expires_at: str, gmail_email: str) -> bool:
+    """Store the Gmail watch ID and expiry after calling gmail.users.watch() for `gmail_email`.
+    Only while the row still holds that mailbox: if the user connected another one meanwhile, this watch
+    belongs to the old mailbox and must not stand as the new one's. Returns False when nothing was written."""
     with get_conn() as conn:
-        conn.execute("""
+        return conn.execute("""
             UPDATE gmail_tokens
             SET watch_id         = %s,
                 watch_expires_at = %s,
                 updated_at       = NOW()
-            WHERE user_id = %s
-        """, (watch_id, expires_at, user_id))
+            WHERE user_id = %s AND lower(gmail_email) = lower(%s)
+        """, (watch_id, expires_at, user_id, gmail_email)).rowcount == 1
 
 
-def update_history_id(user_id: int, history_id: str, gmail_email: str) -> None:
+def update_history_id(user_id: int, history_id: str, gmail_email: str) -> bool:
     """Update the last processed historyId after handling a Pub/Sub notification.
     Only for the mailbox the work came from: if the user authorized another mailbox meanwhile,
-    the row now belongs to that one and this cursor must not overwrite its cursor."""
+    the row now belongs to that one and this cursor must not overwrite its cursor.
+    Returns False when nothing was written (that is, the mailbox was replaced)."""
     with get_conn() as conn:
-        conn.execute("""
+        return conn.execute("""
             UPDATE gmail_tokens
             SET last_history_id = %s,
                 updated_at      = NOW()
             WHERE user_id = %s AND lower(gmail_email) = lower(%s)
-        """, (history_id, user_id, gmail_email))
+        """, (history_id, user_id, gmail_email)).rowcount == 1
 
 
 def get_token(user_id: int) -> "dict | None":
@@ -121,7 +124,7 @@ def get_all_tokens() -> list:
     with get_conn() as conn:
         rows = conn.execute("""
             SELECT user_id, gmail_email, refresh_token_enc,
-                   watch_id, watch_expires_at, last_history_id
+                   watch_id, watch_expires_at, last_history_id, updated_at
             FROM gmail_tokens
         """).fetchall()
     result = []

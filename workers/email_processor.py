@@ -35,7 +35,8 @@ import re
 import socket
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 
 import google.auth.exceptions
 from google.auth.transport.requests import Request
@@ -296,7 +297,22 @@ def _get_candidates(user_id: int, platform: "str | None") -> list:
         return [dict(r) for r in rows]
 
 
-def _match_candidates(user_id: int, company: str, title: "str | None", email_from: str) -> list:
+def _sent_before_application(app: dict, sent: "date | None") -> bool:
+    """True when the message predates the application (one day of slack for time zones): an old
+    rejection or offer cannot be about an application made after it, e.g. a re-application to the same company."""
+    applied = app.get("applied_date")
+    return bool(sent and applied and sent < applied - timedelta(days=1))
+
+
+def _message_date(date_header: "str | None") -> "date | None":
+    try:
+        return parsedate_to_datetime(date_header).date() if date_header else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _match_candidates(user_id: int, company: str, title: "str | None", email_from: str,
+                      date_header: "str | None" = None) -> list:
     """
     Run Layers 1-3 of the matching funnel.
 
@@ -307,9 +323,12 @@ def _match_candidates(user_id: int, company: str, title: "str | None", email_fro
     """
     platform = _SENDER_TO_PLATFORM.get(_sender_domain(email_from))
     candidates = _get_candidates(user_id, platform)
+    sent = _message_date(date_header)
 
     matched = []
     for app in candidates:
+        if _sent_before_application(app, sent):
+            continue
         db_company = (app.get("ats_company") or app.get("company") or "").strip()
         if not db_company:
             continue
@@ -482,7 +501,7 @@ def _process_message(gmail, user_id: int, gmail_email: str, message_id: str) -> 
     logger.info("extracted company=%r title=%r status=%r message_id=%s", company, title, status, message_id)
 
     # Layers 1-3: ATS domain filter + fuzzy match
-    candidates = _match_candidates(user_id, company, title, sender)
+    candidates = _match_candidates(user_id, company, title, sender, date_str)
 
     if not candidates:
         _write_unmatched(user_id, sender, subject, company, title, status, snippet, date_str, message_id)
