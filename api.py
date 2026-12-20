@@ -413,7 +413,11 @@ def oauth_callback():
         ).execute()
         expires_ms  = int(watch["expiration"])
         expires_at  = datetime.fromtimestamp(expires_ms / 1000, tz=timezone.utc).isoformat()
-        update_watch(user_id, str(watch["historyId"]), expires_at, gmail_email)
+        if not update_watch(user_id, str(watch["historyId"]), expires_at, gmail_email):
+            logger.warning("oauth/callback: user_id=%s connected another mailbox while %s was authorizing — "
+                           "watch not recorded; the newer connection keeps its own", user_id, gmail_email)
+            return jsonify({"error": "another mailbox was connected meanwhile; "
+                                     "this authorization was not applied"}), 409
         logger.info(
             "oauth/callback: watch started for user_id=%s email=%s expires=%s",
             user_id, gmail_email, expires_at,

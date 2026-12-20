@@ -129,7 +129,7 @@ def get_token_by_email(gmail_email: str) -> "dict | None":
     with get_conn() as conn:
         row = conn.execute("""
             SELECT user_id, gmail_email, refresh_token_enc,
-                   watch_id, watch_expires_at, last_history_id
+                   watch_id, watch_expires_at, last_history_id, history_updated_at
             FROM gmail_tokens
             WHERE gmail_email = %s
         """, (gmail_email,)).fetchone()

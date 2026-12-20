@@ -50,6 +50,7 @@ from config import REDIS_EMAIL_PUSH, REDIS_EMAIL_DLQ, REDIS_DB_MAINTENANCE, REDI
 from db.connection import get_conn
 from db.gmail_tokens import get_token_by_email, update_history_id
 from logger import get_logger, init_logging
+from workers.gmail_recovery import reconcile_expired_cursor
 from workers.heartbeat import Heartbeat
 import redis.exceptions
 from workers.redis_client import get_redis
@@ -371,6 +372,7 @@ def _update_application(app_id: int, email_status: str, ats_company: "str | None
 
 def _write_unmatched(
     user_id: int,
+    gmail_email: str,
     email_from: str,
     subject: str,
     company: "str | None",
@@ -379,20 +381,34 @@ def _write_unmatched(
     body: str,
     received_at: "str | None",
     gmail_message_id: "str | None" = None,
-) -> None:
+) -> bool:
+    """Keep a message no application matched, only while the user's connected mailbox is still `gmail_email`,
+    the one it was read from (checked in the same statement as the write). Returns False when the mailbox was
+    replaced meanwhile: nothing is written, so the old mailbox's sender, subject and text do not stay
+    under the account."""
     with get_conn() as conn:
-        conn.execute("""
+        written = conn.execute("""
             INSERT INTO unmatched_emails
                 (user_id, gmail_message_id, email_from, email_subject,
                  extracted_company, extracted_title, extracted_status,
                  email_snippet, received_at)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+            SELECT %s, %s, %s, %s, %s, %s, %s, %s, %s
+             WHERE EXISTS (SELECT 1 FROM gmail_tokens
+                            WHERE user_id = %s AND lower(gmail_email) = lower(%s))
             ON CONFLICT (gmail_message_id)
             WHERE gmail_message_id IS NOT NULL
             DO NOTHING
         """, (user_id, gmail_message_id, email_from, subject, company,
               title, status, body[:300] if body else None,
-              received_at or None))
+              received_at or None, user_id, gmail_email))
+        return written.rowcount == 1
+
+
+def _keep_unmatched(user_id: int, gmail_email: str, *fields) -> None:
+    """_write_unmatched, logging when nothing was written (the mailbox was replaced, or the message was kept before)."""
+    if not _write_unmatched(user_id, gmail_email, *fields):
+        logger.info("unmatched message not written: user_id=%s no longer has mailbox %s, or it was kept already",
+                    user_id, gmail_email)
 
 
 # ── DLQ ───────────────────────────────────────────────────────────────────────
@@ -504,7 +520,7 @@ def _process_message(gmail, user_id: int, gmail_email: str, message_id: str) -> 
     candidates = _match_candidates(user_id, company, title, sender, date_str)
 
     if not candidates:
-        _write_unmatched(user_id, sender, subject, company, title, status, snippet, date_str, message_id)
+        _keep_unmatched(user_id, gmail_email, sender, subject, company, title, status, snippet, date_str, message_id)
         logger.info("unmatched: 0 candidates for company=%r user_id=%s message_id=%s", company, user_id, message_id)
         return
 
@@ -519,7 +535,7 @@ def _process_message(gmail, user_id: int, gmail_email: str, message_id: str) -> 
                 "disambiguation failed company=%r candidates=%s message_id=%s",
                 company, [c["id"] for c in top3], message_id,
             )
-            _write_unmatched(user_id, sender, subject, company, title, status, snippet, date_str, message_id)
+            _keep_unmatched(user_id, gmail_email, sender, subject, company, title, status, snippet, date_str, message_id)
             return
 
     if not _update_application(app_id, status, company, title, user_id, gmail_email):
@@ -540,6 +556,21 @@ def _parse_time(value) -> "datetime | None":
         return datetime.fromisoformat(value) if value else None
     except (TypeError, ValueError):
         return None
+
+
+def _recover_expired_cursor(gmail, token_row: dict, observed_at: datetime) -> str:
+    """The saved cursor is gone (history.list 404). Same recovery as the daily renewal, so it does not
+    matter which of the two meets the 404 first: queue the INBOX mail since the outage began, move the
+    cursor to Gmail's current one. This notification is then done; the recovered messages are queued apart."""
+    try:
+        profile = gmail.users().getProfile(userId="me").execute()
+        recovered = reconcile_expired_cursor(gmail, token_row["user_id"], token_row["gmail_email"],
+                                             str(profile["historyId"]), token_row.get("history_updated_at"),
+                                             observed_at)
+    except Exception as exc:
+        logger.error("recovery after expired cursor failed user_id=%s: %s", token_row["user_id"], exc, exc_info=True)
+        return "retry"
+    return "discard" if recovered else "retry"
 
 
 def _process_notification(raw_str: str, r) -> str:
@@ -629,17 +660,9 @@ def _process_notification(raw_str: str, r) -> str:
                 history_resp = gmail.users().history().list(**kwargs).execute()
             except HttpError as exc:
                 if exc.resp.status == 404:
-                    logger.warning(
-                        "history.list: startHistoryId=%s expired for user_id=%s — "
-                        "resetting cursor to notification history_id=%s",
-                        start_id, user_id, history_id,
-                    )
-                    try:
-                        update_history_id(user_id, history_id, token_row["gmail_email"])
-                    except Exception as update_exc:
-                        logger.error("failed to reset history cursor user_id=%s: %s", user_id, update_exc)
-                        return "retry"
-                    return "discard"
+                    logger.warning("history.list: startHistoryId=%s expired for user_id=%s — recovering missed mail",
+                                   start_id, user_id)
+                    return _recover_expired_cursor(gmail, token_row, observed_at)
                 logger.error("history.list failed user_id=%s: %s", user_id, exc, exc_info=True)
                 return "retry"
             except Exception as exc:

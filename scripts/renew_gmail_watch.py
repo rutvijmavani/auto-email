@@ -13,7 +13,6 @@ Usage:
   python scripts/renew_gmail_watch.py
 """
 
-import json
 import os
 import sys
 from datetime import datetime, timedelta, timezone
@@ -28,8 +27,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from db.gmail_tokens import get_all_tokens, update_watch, update_history_id
 from logger import get_logger, init_logging
-from workers.redis_client import get_redis
-from config import GMAIL_RECONCILE_MAX_AGE_DAYS, GMAIL_RECONCILE_MAX_MESSAGES, REDIS_EMAIL_PUSH
+from workers.gmail_recovery import GMAIL_CALL_ERRORS, enqueue_message, reconcile_expired_cursor
 
 init_logging("renew_gmail_watch")
 logger = get_logger(__name__)
@@ -52,65 +50,6 @@ def _build_gmail_service(token_row: dict):
     return build("gmail", "v1", credentials=creds, cache_discovery=False)
 
 
-def _enqueue_message(email_address: str, history_id: str, msg_id: str, user_id: int,
-                     observed_at: datetime) -> None:
-    """Hand one message to email_processor like a Pub/Sub notification, plus who queued it (user_id: the
-    worker drops it if the mailbox belongs to another account by then) and when the cursor was read
-    (observed_at: saved with the cursor)."""
-    get_redis().lpush(REDIS_EMAIL_PUSH, json.dumps({
-        "email": email_address, "history_id": history_id, "msg_id": msg_id,
-        "user_id": user_id, "observed_at": observed_at.isoformat(),
-    }))
-
-
-def _outage_start(since: "datetime | None") -> datetime:
-    """Earliest message time worth recovering: when the cursor last moved forward, but never older than the
-    configured maximum age. Mail from before the outage was already seen (or is not ours to re-read)."""
-    floor = datetime.now(timezone.utc) - timedelta(days=GMAIL_RECONCILE_MAX_AGE_DAYS)
-    if since is None:
-        return floor
-    if since.tzinfo is None:
-        since = since.replace(tzinfo=timezone.utc)
-    return max(since, floor)
-
-
-def _reconcile_expired_cursor(gmail, user_id: int, email_address: str, current_history_id: str,
-                              since: "datetime | None", observed_at: datetime) -> bool:
-    """Gmail no longer keeps the saved cursor (404), so the missed interval cannot be replayed from it.
-    Do what is still possible: queue the INBOX messages that arrived since the outage began (newest
-    GMAIL_RECONCILE_MAX_MESSAGES of them), then move the cursor to Gmail's current one so renewal can go on.
-    The processor drops a message dated before the application it matches (see _match_candidates).
-    Returns False on any error or when the mailbox was replaced meanwhile, leaving the watch untouched."""
-    after = int(_outage_start(since).timestamp())
-    try:
-        listed = gmail.users().messages().list(
-            userId="me", labelIds=["INBOX"], q=f"after:{after}",
-            maxResults=GMAIL_RECONCILE_MAX_MESSAGES).execute()
-    except HttpError as exc:
-        logger.warning("messages.list failed during reconcile user_id=%s: %s", user_id, exc)
-        return False
-    ids = [m["id"] for m in listed.get("messages", []) if m.get("id")]
-    try:
-        for msg_id in reversed(ids):   # Gmail lists newest first; the worker is FIFO, so queue oldest first
-            _enqueue_message(email_address, current_history_id, msg_id, user_id, observed_at)
-    except Exception as exc:
-        logger.error("could not queue recovered messages user_id=%s: %s", user_id, exc)
-        return False
-    try:
-        written = update_history_id(user_id, current_history_id, email_address, observed_at)
-    except Exception as exc:
-        logger.error("failed to reset last_history_id user_id=%s: %s", user_id, exc)
-        return False
-    if not written:
-        logger.warning("mailbox of user_id=%s was replaced during reconcile: leaving it to the new connection",
-                       user_id)
-        return False
-    logger.warning("history cursor expired for user_id=%s: queued the newest %d INBOX message(s), "
-                   "cursor reset to %s; older messages from the outage are not recoverable",
-                   user_id, len(ids), current_history_id)
-    return True
-
-
 def _catch_up_missed(gmail, user_id: int, last_history_id: "str | None",
                      since: "datetime | None" = None) -> bool:
     """
@@ -130,7 +69,7 @@ def _catch_up_missed(gmail, user_id: int, last_history_id: "str | None",
     observed_at = datetime.now(timezone.utc)   # before any cursor is read from Gmail, so it is never later than them
     try:
         profile = gmail.users().getProfile(userId="me").execute()
-    except HttpError as exc:
+    except GMAIL_CALL_ERRORS as exc:
         logger.warning("getProfile failed during catch-up user_id=%s: %s", user_id, exc)
         return False
 
@@ -149,10 +88,10 @@ def _catch_up_missed(gmail, user_id: int, last_history_id: "str | None",
                 pageToken=page_token,
             )
             resp = req.execute()
-        except HttpError as exc:
-            if exc.resp.status == 404:   # the saved cursor is too old for Gmail to replay from
-                return _reconcile_expired_cursor(gmail, user_id, email_address, str(profile["historyId"]), since,
-                                             observed_at)
+        except GMAIL_CALL_ERRORS as exc:
+            if isinstance(exc, HttpError) and exc.resp.status == 404:   # the saved cursor is too old to replay from
+                return reconcile_expired_cursor(gmail, user_id, email_address, str(profile["historyId"]), since,
+                                                observed_at)
             logger.warning("history.list failed during catch-up user_id=%s: %s", user_id, exc)
             return False
 
@@ -166,7 +105,7 @@ def _catch_up_missed(gmail, user_id: int, last_history_id: "str | None",
                 msg_id = added.get("message", {}).get("id")
                 if not msg_id:
                     continue
-                _enqueue_message(email_address, new_history_id, msg_id, user_id, observed_at)
+                enqueue_message(email_address, new_history_id, msg_id, user_id, observed_at)
                 message_count += 1
 
         page_token = resp.get("nextPageToken")
