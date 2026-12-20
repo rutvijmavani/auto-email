@@ -3,7 +3,6 @@ tests/test_quota_tpm_wait.py — tpm_wait_seconds waits until enough tokens have
 """
 import os
 import sys
-import time
 import unittest
 from unittest.mock import patch
 
@@ -13,6 +12,7 @@ from db import quota  # noqa: E402
 
 MODEL = "test-model"
 LIMIT = 1000
+NOW = 1_000_000.0   # the clock the quota module sees: fixed, so a slow runner cannot change the waits
 
 
 class TestTpmWait(unittest.TestCase):
@@ -21,10 +21,13 @@ class TestTpmWait(unittest.TestCase):
         patcher = patch.dict(quota.TPM_LIMITS, {MODEL: LIMIT})
         patcher.start()
         self.addCleanup(patcher.stop)
+        clock = patch.object(quota.time, "time", return_value=NOW)
+        clock.start()
+        self.addCleanup(clock.stop)
         self.addCleanup(quota._tpm_token_log.pop, MODEL, None)
 
     def add(self, age_seconds, tokens):
-        quota._tpm_token_log[MODEL].append((time.time() - age_seconds, tokens))
+        quota._tpm_token_log[MODEL].append((NOW - age_seconds, tokens))
 
     def test_room_now_means_no_wait(self):
         self.add(10, 100)

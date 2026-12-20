@@ -31,11 +31,12 @@
       ['label', el.labels && el.labels.length ? textOf(el.labels[0]) : ''],
       ['aria-labelledby', byIds(root, el.getAttribute('aria-labelledby'))],
       ['aria-label', el.tagName === 'BUTTON' ? '' : clean(el.getAttribute('aria-label'))],
+      // Fixed text inside a custom radio/checkbox is its own label (before legend/wrapper, which name the
+      // whole group); never for editable controls, whose text is the answer.
+      ['content', ['radio', 'checkbox'].includes(el.getAttribute('role')) && el.tagName !== 'INPUT' ? textOf(el) : ''],
       ['legend', textOf(el.closest('fieldset') && el.closest('fieldset').querySelector('legend'))],
       ['wrapper', textOf(el.closest('[data-automation-id^="formField"]')?.querySelector('label,legend'))],
       ['placeholder', clean(el.getAttribute('placeholder'))],
-      // Fixed text inside a custom radio/checkbox is its label; never for editable controls, whose text is the answer.
-      ['content', ['radio', 'checkbox'].includes(el.getAttribute('role')) && el.tagName !== 'INPUT' ? textOf(el) : ''],
     ];
     const hit = tries.find(([, text]) => text);
     return hit ? { label: hit[1], from: hit[0] } : { label: '', from: 'none' };

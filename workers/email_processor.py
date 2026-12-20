@@ -327,30 +327,27 @@ def _match_candidates(user_id: int, company: str, title: "str | None", email_fro
 _TERMINAL_STATUSES = frozenset({"rejected", "offer"})
 
 
-def _update_application(app_id: int, email_status: str, ats_company: "str | None", ats_title: "str | None") -> None:
+def _update_application(app_id: int, email_status: str, ats_company: "str | None", ats_title: "str | None",
+                        user_id: int, gmail_email: str) -> bool:
     """
-    Set email_status (and optionally ats_company/ats_title) on an application.
+    Set email_status (and optionally ats_company/ats_title) on an application, only while the user's
+    connected mailbox is still `gmail_email`, the one the message was read from (checked in the same
+    statement as the write). Returns False when the mailbox was replaced meanwhile: nothing is written.
     Also flips status → 'closed' for terminal email statuses (rejected, offer).
     Uses COALESCE so we never overwrite an already-set ats_company/ats_title with NULL.
     """
+    close = "status = 'closed'," if email_status in _TERMINAL_STATUSES else ""
     with get_conn() as conn:
-        if email_status in _TERMINAL_STATUSES:
-            conn.execute("""
-                UPDATE applications
-                   SET email_status = %s,
-                       ats_company  = COALESCE(%s, ats_company),
-                       ats_title    = COALESCE(%s, ats_title),
-                       status       = 'closed'
-                 WHERE id = %s
-            """, (email_status, ats_company, ats_title, app_id))
-        else:
-            conn.execute("""
-                UPDATE applications
-                   SET email_status = %s,
-                       ats_company  = COALESCE(%s, ats_company),
-                       ats_title    = COALESCE(%s, ats_title)
-                 WHERE id = %s
-            """, (email_status, ats_company, ats_title, app_id))
+        changed = conn.execute(f"""
+            UPDATE applications
+               SET {close}
+                   email_status = %s,
+                   ats_company  = COALESCE(%s, ats_company),
+                   ats_title    = COALESCE(%s, ats_title)
+             WHERE id = %s AND EXISTS (SELECT 1 FROM gmail_tokens
+                                        WHERE user_id = %s AND lower(gmail_email) = lower(%s))
+        """, (email_status, ats_company, ats_title, app_id, user_id, gmail_email))
+        return changed.rowcount == 1
 
 
 def _write_unmatched(
@@ -437,7 +434,7 @@ def _recover_stuck_jobs(r) -> None:
 
 # ── Per-message processing ─────────────────────────────────────────────────────
 
-def _process_message(gmail, user_id: int, message_id: str) -> None:
+def _process_message(gmail, user_id: int, gmail_email: str, message_id: str) -> None:
     """
     Process one Gmail message through the full pipeline:
       gate → (if yes/not_sure) fetch body → extract → match funnel → DB update.
@@ -506,7 +503,10 @@ def _process_message(gmail, user_id: int, message_id: str) -> None:
             _write_unmatched(user_id, sender, subject, company, title, status, snippet, date_str, message_id)
             return
 
-    _update_application(app_id, status, company, title)
+    if not _update_application(app_id, status, company, title, user_id, gmail_email):
+        logger.warning("not applied: user_id=%s no longer has mailbox %s (or app_id=%s is gone) message_id=%s",
+                       user_id, gmail_email, app_id, message_id)
+        return
     logger.info(
         "updated app_id=%s email_status=%s company=%r user_id=%s message_id=%s",
         app_id, status, company, user_id, message_id,
@@ -628,7 +628,7 @@ def _process_notification(raw_str: str, r) -> str:
     any_failed = False
     for message_id in message_ids:
         try:
-            _process_message(gmail, user_id, message_id)
+            _process_message(gmail, user_id, token_row["gmail_email"], message_id)
         except RuntimeError as exc:
             logger.error("inference error message_id=%s: %s", message_id, exc, exc_info=True)
             any_failed = True
