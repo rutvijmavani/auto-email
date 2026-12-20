@@ -139,6 +139,7 @@ class SSRFAdapter(HTTPAdapter):
         # resolves the name again. The Host header keeps virtual hosting working; for HTTPS the
         # original name is also handed to TLS (SNI and certificate check, see below).
         logical_url = request.url
+        logical_host_header = request.headers.get("Host")
         ip_host = f"[{safe_ip}]" if ":" in safe_ip else safe_ip
         netloc  = f"{ip_host}:{explicit_port}" if explicit_port else ip_host
         request.url = urlunparse(parsed._replace(netloc=netloc))
@@ -147,10 +148,18 @@ class SSRFAdapter(HTTPAdapter):
         request.headers["Host"] = f"{host}:{explicit_port}" if explicit_port and explicit_port != default_port else host
         if parsed.scheme == "https":
             request._ssrf_tls_hostname = host
-        response = super().send(request, *args, **kwargs)
-        # requests sets Response.url from the (IP-rewritten) request.url —
-        # restore the logical hostname so downstream consumers (e.g.
-        # career_page._fetch_and_scan's final_url) persist/compare domains,
+        try:
+            response = super().send(request, *args, **kwargs)
+        finally:
+            # Put the request back as the caller built it (also on failure): requests files cookies and
+            # builds redirects from this same object, so they must see the real host, not the pinned IP.
+            request.url = logical_url
+            if logical_host_header is None:
+                request.headers.pop("Host", None)
+            else:
+                request.headers["Host"] = logical_host_header
+        # Response.url comes from the IP-rewritten request.url: restore the logical hostname so
+        # downstream consumers (e.g. career_page._fetch_and_scan's final_url) persist/compare domains,
         # not connection IPs.
         response.url = logical_url
         return response

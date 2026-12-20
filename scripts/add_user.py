@@ -78,6 +78,9 @@ def main() -> int:
                         help="Notification email — quota alerts are delivered here")
     parser.add_argument("--resume-path", default="Resume.pdf",
                         help="Resume filename at repo root (default: Resume.pdf)")
+    parser.add_argument("--confirm-existing-account", action="store_true",
+                        help=f"Only to finish the legacy handoff for an account that already holds id "
+                             f"{LEGACY_OWNER_ID}: confirms YOU checked that account belongs to the operator")
     args = parser.parse_args()
     args.email = args.email.strip().lower()   # the one form sign-in also uses, so one email is one account
 
@@ -91,11 +94,19 @@ def main() -> int:
             "SELECT id, name FROM users WHERE lower(email) = %s", (args.email,)
         ).fetchone()
         if existing and existing["id"] == LEGACY_OWNER_ID and _legacy_pending(c):
-            # Re-run for the owner who already holds the legacy id: finish the handoff. The operator typed
-            # this owner's email, and the id is the legacy one, so the rows go to the right person.
+            # Sign-up does not verify an email, so a stranger could have registered the operator's address
+            # first. The handoff gives that account every legacy row: only on the operator's explicit say-so.
+            if not args.confirm_existing_account:
+                print(f"\n[ERROR] Account id={existing['id']} ({existing['name']!r}) already uses {args.email!r} "
+                      f"and legacy rows are still unowned. Sign-up does not verify email addresses. Close sign-up, "
+                      f"check that this account is really yours (reset its password if unsure), then re-run with "
+                      f"--confirm-existing-account.")
+                logger.error("add_user: legacy handoff to existing id=%d refused without --confirm-existing-account",
+                             existing["id"])
+                return 1
             _run_deferred_backfills_for_user2(conn, existing["id"])
             conn.commit()
-            print(f"\\nLegacy recruiter / CareerShift rows now belong to user id={existing['id']} "
+            print(f"\nLegacy recruiter / CareerShift rows now belong to user id={existing['id']} "
                   f"({existing['name']!r}).")
             return 0
         if existing:

@@ -8,6 +8,7 @@
 import html
 import json
 import logging
+import re
 from datetime import datetime
 
 import requests
@@ -381,11 +382,19 @@ _DESCRIPTION_FIELDS = (
 )
 
 
-def _decode_markup(value):
-    """A field holding real HTML is left for clean_html, whose parser decodes entities in the text only
-    (so a literal "&lt;String&gt;" stays visible text). A field with no "<" at all is plain text or markup
-    sent wholly escaped ("&lt;p&gt;...&lt;/p&gt;"): decode it once here so the escaped tags become tags."""
-    return value if "<" in value else html.unescape(value)
+_ESCAPED_MARKUP_START = re.compile(r"\s*&lt;/?[a-zA-Z]")
+
+
+def _field_text(value):
+    """One description field as plain text. Three shapes arrive:
+    real HTML: clean_html reads it, decoding entities in the text only (a literal "&lt;String&gt;" shows as <String>);
+    markup sent wholly escaped ("&lt;p&gt;...&lt;/p&gt;", no "<" and it begins with an escaped tag): decoded once, then read as HTML;
+    plain text: read as is, then its escaped literals are decoded for display."""
+    if "<" in value:
+        return clean_html(value)
+    if _ESCAPED_MARKUP_START.match(value):
+        return clean_html(html.unescape(value))
+    return html.unescape(clean_html(value))
 
 
 def fetch_job_detail(job):
@@ -410,8 +419,8 @@ def fetch_job_detail(job):
     if not isinstance(record, dict):
         return job   # malformed reply: keep the teaser
 
-    parts = [_decode_markup(v) for v in (record.get(f) for f in _DESCRIPTION_FIELDS) if isinstance(v, str) and v]
-    text  = clean_html("\n\n".join(p for p in parts if p))   # (empty parts are already left out)
+    parts = [_field_text(v) for v in (record.get(f) for f in _DESCRIPTION_FIELDS) if isinstance(v, str) and v]
+    text  = "\n\n".join(p for p in parts if p)   # (fields with no text are left out)
     if not text:
         return job
 

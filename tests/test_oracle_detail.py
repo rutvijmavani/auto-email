@@ -30,6 +30,10 @@ class TestFetchJobDetail(unittest.TestCase):
         job = self.fetch({"items": [{"ExternalDescriptionStr": "&lt;p&gt;Build things&lt;/p&gt;"}]})
         self.assertEqual(job["description"], "Build things")
 
+    def test_an_escaped_literal_in_a_plain_text_field_stays_text(self):
+        job = self.fetch({"items": [{"ExternalDescriptionStr": "Use the &lt;String&gt; type"}]})
+        self.assertIn("<String>", job["description"])
+
     def test_a_reply_that_is_not_the_expected_shape_keeps_the_teaser(self):
         for reply in (None, [], "text", {"items": None}, {"items": "x"}, {"items": []}, {"items": [None]},
                       {"items": ["text"]}, {"items": [[]]}):

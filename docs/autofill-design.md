@@ -302,7 +302,11 @@ copied into `question_mappings`.
 ## 5. Fill pipeline
 
 **Built so far (2026-12-02): a read-only version of step 1** in
-`chrome-extension/field_scan.js`. It rescans when the page changes, shows the fields in a
+`chrome-extension/field_scan.js`. The panel, "Read choices" and "Copy all reports" below belong to
+this Chrome extension, which ships in the third pull request; they need that extension loaded in the
+browser, and nothing else in this repository provides them. The console probe
+`scripts/autofill_field_probe.js` is a separate, smaller tool (it prints a table of the fields it finds,
+and has no panel, no "Read choices" and no stored reports). The scanner rescans when the page changes, shows the fields in a
 small panel and keeps the last reports in extension storage. It opens each dropdown and
 closes it without picking, on its own while the user is idle (`AUTOFILL_AUTO_READ`,
 `AUTOFILL_IDLE_MS`), and again on "Read choices"; a dropdown that could not be read carries

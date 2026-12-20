@@ -13,6 +13,7 @@ Usage:
   python scripts/renew_gmail_watch.py
 """
 
+import json
 import os
 import sys
 from datetime import datetime, timedelta, timezone
@@ -28,7 +29,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from db.gmail_tokens import get_all_tokens, update_watch, update_history_id
 from logger import get_logger, init_logging
 from workers.redis_client import get_redis
-from config import REDIS_EMAIL_PUSH
+from config import GMAIL_RECONCILE_MAX_MESSAGES, REDIS_EMAIL_PUSH
 
 init_logging("renew_gmail_watch")
 logger = get_logger(__name__)
@@ -49,6 +50,38 @@ def _build_gmail_service(token_row: dict):
     )
     creds.refresh(Request())
     return build("gmail", "v1", credentials=creds, cache_discovery=False)
+
+
+def _enqueue_message(email_address: str, history_id: str, msg_id: str) -> None:
+    """Hand one message to email_processor exactly as a Pub/Sub notification would."""
+    get_redis().lpush(REDIS_EMAIL_PUSH, json.dumps({
+        "email": email_address, "history_id": history_id, "msg_id": msg_id,
+    }))
+
+
+def _reconcile_expired_cursor(gmail, user_id: int, email_address: str, current_history_id: str) -> bool:
+    """Gmail no longer keeps the saved cursor (404), so the missed interval cannot be replayed from it.
+    Do what is still possible: queue the newest INBOX messages for processing (the processor only writes
+    for applications they match), then move the cursor to Gmail's current one so renewal can go on.
+    Returns False on any error, leaving the cursor and the watch untouched for the next run."""
+    try:
+        listed = gmail.users().messages().list(
+            userId="me", labelIds=["INBOX"], maxResults=GMAIL_RECONCILE_MAX_MESSAGES).execute()
+    except HttpError as exc:
+        logger.warning("messages.list failed during reconcile user_id=%s: %s", user_id, exc)
+        return False
+    ids = [m["id"] for m in listed.get("messages", []) if m.get("id")]
+    for msg_id in ids:
+        _enqueue_message(email_address, current_history_id, msg_id)
+    try:
+        update_history_id(user_id, current_history_id, email_address)
+    except Exception as exc:
+        logger.error("failed to reset last_history_id user_id=%s: %s", user_id, exc)
+        return False
+    logger.warning("history cursor expired for user_id=%s: queued the newest %d INBOX message(s), "
+                   "cursor reset to %s; older messages from the outage are not recoverable",
+                   user_id, len(ids), current_history_id)
+    return True
 
 
 def _catch_up_missed(gmail, user_id: int, last_history_id: "str | None") -> bool:
@@ -74,7 +107,6 @@ def _catch_up_missed(gmail, user_id: int, last_history_id: "str | None") -> bool
 
     email_address = profile["emailAddress"]
 
-    import json
     message_count = 0
     new_history_id = last_history_id
     page_token = None
@@ -89,6 +121,8 @@ def _catch_up_missed(gmail, user_id: int, last_history_id: "str | None") -> bool
             )
             resp = req.execute()
         except HttpError as exc:
+            if exc.resp.status == 404:   # the saved cursor is too old for Gmail to replay from
+                return _reconcile_expired_cursor(gmail, user_id, email_address, str(profile["historyId"]))
             logger.warning("history.list failed during catch-up user_id=%s: %s", user_id, exc)
             return False
 
@@ -102,12 +136,7 @@ def _catch_up_missed(gmail, user_id: int, last_history_id: "str | None") -> bool
                 msg_id = added.get("message", {}).get("id")
                 if not msg_id:
                     continue
-                payload = json.dumps({
-                    "email": email_address,
-                    "history_id": new_history_id,
-                    "msg_id": msg_id,
-                })
-                get_redis().lpush(REDIS_EMAIL_PUSH, payload)
+                _enqueue_message(email_address, new_history_id, msg_id)
                 message_count += 1
 
         page_token = resp.get("nextPageToken")

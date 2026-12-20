@@ -89,7 +89,7 @@
         autocomplete: el.getAttribute('autocomplete') || '',
         name: el.getAttribute('name') || '',
         // Native selects list their options; custom dropdowns only show them once opened.
-        options: el.tagName === 'SELECT' ? [...el.options].map((o) => clean(o.textContent)).slice(0, 50) : [],
+        options: el.tagName === 'SELECT' ? [...el.options].map((o) => clean(o.label)).slice(0, 50) : [],
       });
     });
     root.querySelectorAll('*').forEach((el) => {
