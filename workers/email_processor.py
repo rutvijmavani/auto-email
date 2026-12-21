@@ -349,27 +349,35 @@ _TERMINAL_STATUSES = frozenset({"rejected", "offer"})
 
 
 def _update_application(app_id: int, email_status: str, ats_company: "str | None", ats_title: "str | None",
-                        user_id: int, gmail_email: str, connection_no: int) -> bool:
+                        user_id: int, gmail_email: str, connection_no: int, gmail_message_id: str) -> bool:
     """
     Set email_status (and optionally ats_company/ats_title) on an application, only while the user's
     connection to `gmail_email` (the one the message was read from) is still the same connection_no
-    (checked in the same statement as the write). Returns False when the mailbox was replaced or
-    reconnected meanwhile: nothing is written.
+    (checked in the same statement as the write), and only the first time this message is applied: the
+    message is recorded in applied_emails in that same statement, so a message delivered again (a retry, a
+    recovery batch sent twice) cannot close a second application once the first has left the active set.
+    Returns False when the mailbox was replaced or reconnected meanwhile, or the message was applied before:
+    nothing is written.
     Also flips status → 'closed' for terminal email statuses (rejected, offer).
     Uses COALESCE so we never overwrite an already-set ats_company/ats_title with NULL.
     """
     close = "status = 'closed'," if email_status in _TERMINAL_STATUSES else ""
     with get_conn() as conn:
         changed = conn.execute(f"""
+            WITH bound AS (SELECT 1 FROM gmail_tokens
+                            WHERE user_id = %s AND lower(gmail_email) = lower(%s) AND connection_no = %s),
+                 claimed AS (INSERT INTO applied_emails (user_id, gmail_message_id)
+                             SELECT %s, %s FROM bound
+                             ON CONFLICT DO NOTHING
+                             RETURNING 1)
             UPDATE applications
                SET {close}
                    email_status = %s,
                    ats_company  = COALESCE(%s, ats_company),
                    ats_title    = COALESCE(%s, ats_title)
-             WHERE id = %s AND EXISTS (SELECT 1 FROM gmail_tokens
-                                        WHERE user_id = %s AND lower(gmail_email) = lower(%s)
-                                          AND connection_no = %s)
-        """, (email_status, ats_company, ats_title, app_id, user_id, gmail_email, connection_no))
+             WHERE id = %s AND EXISTS (SELECT 1 FROM claimed)
+        """, (user_id, gmail_email, connection_no, user_id, gmail_message_id,
+              email_status, ats_company, ats_title, app_id))
         return changed.rowcount == 1
 
 
@@ -418,7 +426,9 @@ def _keep_unmatched(user_id: int, gmail_email: str, connection_no: int, *fields)
 
 # ── DLQ ───────────────────────────────────────────────────────────────────────
 
-def _push_to_dlq(r, payload: dict) -> None:
+def _push_to_dlq(r, payload: dict) -> bool:
+    """Store the payload in the dead-letter list. True only when it is stored: the caller may then let go of
+    its own copy; on False that copy is the last one and must be kept."""
     try:
         entry = json.dumps({
             "_dlq_added_at": datetime.now(timezone.utc).isoformat(),
@@ -429,8 +439,10 @@ def _push_to_dlq(r, payload: dict) -> None:
         pipe.ltrim(REDIS_EMAIL_DLQ, 0, _DLQ_MAX_ENTRIES - 1)
         pipe.execute()
         logger.warning("dlq: email=%s attempts=%s", payload.get("email"), payload.get("_attempts"))
+        return True
     except Exception as exc:
-        logger.debug("dlq push failed (non-critical): %s", exc)
+        logger.error("dlq push failed, the entry is kept in the queue: %s", exc)
+        return False
 
 
 # ── Recovery ───────────────────────────────────────────────────────────────────
@@ -561,9 +573,9 @@ def _process_message(gmail, user_id: int, gmail_email: str, connection_no: int, 
             _keep_unmatched(user_id, gmail_email, connection_no, sender, subject, company, title, status, snippet, date_str, message_id)
             return
 
-    if not _update_application(app_id, status, company, title, user_id, gmail_email, connection_no):
-        logger.warning("not applied: user_id=%s no longer has mailbox %s (or app_id=%s is gone) message_id=%s",
-                       user_id, gmail_email, app_id, message_id)
+    if not _update_application(app_id, status, company, title, user_id, gmail_email, connection_no, message_id):
+        logger.warning("not applied: user_id=%s no longer has mailbox %s, app_id=%s is gone, or message_id=%s "
+                       "was applied before", user_id, gmail_email, app_id, message_id)
         return
     logger.info(
         "updated app_id=%s email_status=%s company=%r user_id=%s message_id=%s",
@@ -828,13 +840,15 @@ def run_worker(once: bool = False) -> None:
                 payload = {}
             attempts = payload.get("_attempts", 0)
 
-            if attempts >= _MAX_ATTEMPTS - 1:
-                _push_to_dlq(r, payload)
+            if attempts >= _MAX_ATTEMPTS - 1 and _push_to_dlq(r, payload):
                 r.lrem(_INFLIGHT_KEY, 1, raw_str)
                 logger.warning(
                     "max attempts reached — moved to DLQ email=%s", payload.get("email")
                 )
             else:
+                # Below the limit: try again later. At the limit with the dead-letter list unreachable: the
+                # same, so the entry is not lost (it goes back with the same attempt count and a delay).
+                attempts = min(attempts, _MAX_ATTEMPTS - 2)
                 delay = _RETRY_DELAYS[attempts] if attempts < len(_RETRY_DELAYS) else _RETRY_DELAYS[-1]
                 payload["_attempts"]    = attempts + 1
                 payload["_retry_after"] = time.time() + delay

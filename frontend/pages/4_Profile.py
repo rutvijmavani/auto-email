@@ -75,11 +75,10 @@ elif st.session_state.pop("profile_saved", False):
 
 st.divider()
 st.subheader("Resume")
-current = service.resume_info(user["id"])
-if current:
-    st.write("Saved: **%s** (%d KB, uploaded %s)" % (current["filename"], max(1, current["size_bytes"] // 1024),
-                                                      current["uploaded_at"].strftime("%Y-%m-%d")))
-    stored = service.read_resume(user["id"])
+stored = service.read_resume(user["id"])   # one read: the line below and the download are the same resume
+if stored:
+    st.write("Saved: **%s** (%d KB, uploaded %s)" % (stored["filename"], max(1, stored["size_bytes"] // 1024),
+                                                      stored["uploaded_at"].strftime("%Y-%m-%d")))
     st.download_button("Download", stored["data"], file_name=stored["filename"], mime=stored["content_type"])
 else:
     st.write("No resume saved yet.")

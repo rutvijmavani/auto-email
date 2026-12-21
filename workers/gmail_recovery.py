@@ -11,6 +11,7 @@ to Gmail's current one.
 import json
 from datetime import datetime, timedelta, timezone
 
+import httplib2
 from googleapiclient.errors import HttpError
 
 from config import (GMAIL_RECONCILE_MAX_AGE_DAYS, GMAIL_RECONCILE_MAX_MESSAGES, GMAIL_RECOVERY_AOF_WAIT_MS,
@@ -21,9 +22,9 @@ from workers.redis_client import get_redis
 
 logger = get_logger(__name__)
 
-# What a Gmail call can raise that means "this attempt failed, try again later" (HttpError, or a timeout
-# or dropped connection, which are OSError).
-GMAIL_CALL_ERRORS = (HttpError, OSError)
+# What a Gmail call can raise that means "this attempt failed, try again later": HttpError, a timeout or
+# dropped connection (OSError), or the HTTP client's own failures such as a DNS error (HttpLib2Error).
+GMAIL_CALL_ERRORS = (HttpError, OSError, httplib2.HttpLib2Error)
 
 
 def queue_durably(email_address: str, history_id: str, msg_ids: "list[str]", user_id: int,

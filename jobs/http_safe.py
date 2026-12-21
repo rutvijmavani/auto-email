@@ -235,21 +235,26 @@ def make_relay_curl_session(proxy_host: str, proxy_port: int):
     return _CurlSession(impersonate="chrome124", proxies={"http": proxy_url, "https": proxy_url})
 
 
+_BODYLESS_STATUSES = frozenset({204, 304})   # with 1xx and a reply to HEAD: no body, whatever Content-Length says
+
+
 class ResponseTooLarge(Exception):
     """Raised by read_bounded_text when a response body exceeds the byte limit."""
 
 
-def read_bounded_bytes(resp, max_bytes=None, cancel=None) -> bytes:
+def read_bounded_bytes(resp, max_bytes=None, cancel=None, bodyless=False) -> bytes:
     """
     Read a streamed response (requests or curl_cffi, fetched with stream=True) and
     return its body bytes (content-encoding already undone), raising ResponseTooLarge
     as soon as the body exceeds max_bytes (declared Content-Length is checked first).
     cancel (a threading.Event): once set, reading stops at the next chunk with TimeoutError.
+    bodyless: the response carries no body whatever its Content-Length says (to a HEAD request, or 1xx/204/304),
+    so the declared size is not checked; the limit still applies to the bytes actually read.
     Always closes resp.
     """
     limit = max_bytes if max_bytes is not None else _default_max_bytes()
     try:
-        declared = resp.headers.get("Content-Length")
+        declared = None if bodyless else resp.headers.get("Content-Length")
         if declared and declared.isdigit() and int(declared) > limit:
             raise ResponseTooLarge(f"Content-Length {declared} > {limit}")
         buf = bytearray()
@@ -284,7 +289,8 @@ def fetch_bytes_within(session, deadline_s: float, method: str, url: str, **kwar
                 resp.close()
                 return
             box["status"], box["headers"] = resp.status_code, dict(resp.headers)
-            box["body"] = read_bounded_bytes(resp, cancel=cancel)
+            bodyless = method.upper() == "HEAD" or resp.status_code in _BODYLESS_STATUSES or resp.status_code < 200
+            box["body"] = read_bounded_bytes(resp, cancel=cancel, bodyless=bodyless)
         except BaseException as exc:   # handed to the caller below
             box["error"] = exc
 

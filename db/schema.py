@@ -277,6 +277,11 @@ def _cleanup_unmatched_emails(c):
     c.execute("DELETE FROM unmatched_emails WHERE created_at < %s", (cutoff,))
 
 
+def _cleanup_applied_emails(c):
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat()
+    c.execute("DELETE FROM applied_emails WHERE applied_at < %s", (cutoff,))
+
+
 def _cleanup_seen_job_ids(c):
     """
     Remove seen_job_ids entries for companies no longer monitored.
@@ -1121,6 +1126,19 @@ def init_db():
         CREATE INDEX IF NOT EXISTS idx_unmatched_emails_created_at
         ON unmatched_emails(created_at)
     """)
+
+    # applied_emails: a mail message that already updated an application. A message delivered twice (a retry,
+    # a recovery batch queued again) must not close a second application once the first has left the active
+    # set. Written in the same statement as the update; cleaned up after 30 days (_cleanup_applied_emails).
+    c.execute("""
+        CREATE TABLE IF NOT EXISTS applied_emails (
+            user_id           INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            gmail_message_id  TEXT NOT NULL,
+            applied_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            PRIMARY KEY (user_id, gmail_message_id)
+        )
+    """)
+    c.execute("CREATE INDEX IF NOT EXISTS idx_applied_emails_applied_at ON applied_emails(applied_at)")
 
     # ── Phase 1: Incremental dedup tables ────────────────────────────────────
 
@@ -2346,6 +2364,7 @@ def init_db():
     _cleanup_custom_ats_inspection(c)
     _cleanup_seen_job_ids(c)
     _cleanup_unmatched_emails(c)
+    _cleanup_applied_emails(c)
     _cleanup_h1b_enrichment_metrics(c)
 
     # Two disjoint sets of USCIS petitions contribute to each DOL FEIN:

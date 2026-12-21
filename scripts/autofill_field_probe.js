@@ -60,7 +60,7 @@
 
   // A native radio group is the radios of one name in one form (or none) within one tree; it is required
   // when any member is, and every member then reports it.
-  const radioGroupRequired = (el) => el.name && [...el.getRootNode().querySelectorAll('input[type="radio"]')]
+  const radioGroupRequired = (el) => Boolean(el.name) && [...el.getRootNode().querySelectorAll('input[type="radio"]')]
     .some((m) => m.name === el.name && m.form === el.form && m.required);
 
   const fields = [];

@@ -22,8 +22,9 @@ def info(user_id):
 
 
 def read(user_id):
-    """{filename, content_type, data (bytes)} or None."""
+    """{filename, content_type, size_bytes, uploaded_at, data (bytes)} or None: the facts and the file from one
+    read, so they always describe the same resume."""
     with get_conn() as conn:
-        row = conn.execute("SELECT filename, content_type, data FROM autofill_resume WHERE user_id = %s",
-                           (user_id,)).fetchone()
+        row = conn.execute("SELECT filename, content_type, size_bytes, uploaded_at, data FROM autofill_resume "
+                           "WHERE user_id = %s", (user_id,)).fetchone()
     return None if row is None else {**row, "data": bytes(row["data"])}
