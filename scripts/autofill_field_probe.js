@@ -85,7 +85,7 @@
         label_from: from,
         group: group === label ? '' : group,
         required: el.required || el.getAttribute('aria-required') === 'true'
-          || el.closest('[role="radiogroup"]')?.getAttribute('aria-required') === 'true',
+          || (type === 'radio' && el.closest('[role="radiogroup"]')?.getAttribute('aria-required') === 'true'),
         visibility: visibility(el),
         automation_id: el.getAttribute('data-automation-id')
           || el.closest('[data-automation-id]')?.getAttribute('data-automation-id') || '',

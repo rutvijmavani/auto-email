@@ -26,13 +26,15 @@ GMAIL_CALL_ERRORS = (HttpError, OSError)
 
 
 def enqueue_message(email_address: str, history_id: str, msg_id: str, user_id: int,
-                    observed_at: datetime) -> None:
+                    observed_at: datetime, connection_no: int) -> None:
     """Hand one message to email_processor like a Pub/Sub notification, plus who queued it (user_id: the
-    worker drops it if the mailbox belongs to another account by then) and when the cursor was read
+    worker drops it if the mailbox belongs to another account by then), under which connection of that
+    account to the mailbox (connection_no: the worker drops it if the account has connected a different
+    mailbox since, even if it later came back to this address) and when the cursor was read
     (observed_at: saved with the cursor)."""
     get_redis().lpush(REDIS_EMAIL_PUSH, json.dumps({
         "email": email_address, "history_id": history_id, "msg_id": msg_id,
-        "user_id": user_id, "observed_at": observed_at.isoformat(),
+        "user_id": user_id, "connection_no": connection_no, "observed_at": observed_at.isoformat(),
     }))
 
 
@@ -48,11 +50,12 @@ def outage_start(since: "datetime | None") -> datetime:
 
 
 def reconcile_expired_cursor(gmail, user_id: int, email_address: str, current_history_id: str,
-                             since: "datetime | None", observed_at: datetime) -> bool:
+                             since: "datetime | None", observed_at: datetime, connection_no: int) -> bool:
     """Gmail no longer keeps the saved cursor (404), so the missed interval cannot be replayed from it.
     Do what is still possible: queue the INBOX messages that arrived since the outage began (newest
     GMAIL_RECONCILE_MAX_MESSAGES of them), then move the cursor to Gmail's current one.
     The processor drops a message dated before the application it matches (see _match_candidates).
+    connection_no is the connection the caller read the cursor under; work and checkpoint both carry it.
     Returns False on any error or when the mailbox was replaced meanwhile, leaving the cursor untouched."""
     after = int(outage_start(since).timestamp())
     try:
@@ -65,12 +68,12 @@ def reconcile_expired_cursor(gmail, user_id: int, email_address: str, current_hi
     ids = [m["id"] for m in listed.get("messages", []) if m.get("id")]
     try:
         for msg_id in reversed(ids):   # Gmail lists newest first; the worker is FIFO, so queue oldest first
-            enqueue_message(email_address, current_history_id, msg_id, user_id, observed_at)
+            enqueue_message(email_address, current_history_id, msg_id, user_id, observed_at, connection_no)
     except Exception as exc:
         logger.error("could not queue recovered messages user_id=%s: %s", user_id, exc)
         return False
     try:
-        written = update_history_id(user_id, current_history_id, email_address, observed_at)
+        written = update_history_id(user_id, current_history_id, email_address, observed_at, connection_no)
     except Exception as exc:
         logger.error("failed to reset last_history_id user_id=%s: %s", user_id, exc)
         return False

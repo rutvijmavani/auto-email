@@ -51,6 +51,8 @@ def upsert_token(user_id: int, gmail_email: str, refresh_token: str) -> None:
                                               THEN gmail_tokens.last_history_id END,
                     history_updated_at = CASE WHEN lower(gmail_tokens.gmail_email) = lower(EXCLUDED.gmail_email)
                                               THEN gmail_tokens.history_updated_at END,
+                    connection_no      = CASE WHEN lower(gmail_tokens.gmail_email) = lower(EXCLUDED.gmail_email)
+                                              THEN gmail_tokens.connection_no ELSE gmail_tokens.connection_no + 1 END,
                     gmail_email        = EXCLUDED.gmail_email,
                     refresh_token_enc  = EXCLUDED.refresh_token_enc,
                     updated_at         = NOW()
@@ -79,7 +81,7 @@ _CURSOR_ADVANCES = ("CASE WHEN last_history_id IS NULL OR last_history_id !~ '^[
 
 
 def update_history_id(user_id: int, history_id: str, gmail_email: str,
-                      observed_at: "datetime | None" = None) -> bool:
+                      observed_at: "datetime | None" = None, connection_no: "int | None" = None) -> bool:
     """Move the saved historyId forward after handling a Pub/Sub notification or a recovery.
     The cursor never moves backward: a delayed item that carries an older snapshot than live
     processing has already saved leaves the cursor (and history_updated_at) as they are.
@@ -88,6 +90,8 @@ def update_history_id(user_id: int, history_id: str, gmail_email: str,
     observed_at: a time taken BEFORE the cursor value was read from Gmail. It is saved as history_updated_at
     (recovery lists mail from that time on), so mail that arrived between the read and the save is not skipped.
     None means "now", which is only right when the cursor was read at this moment.
+    connection_no: the connection the work was queued under (see upsert_token). When given, a cursor from a
+    retired connection is refused even if the account has since reconnected the same address.
     Returns False when nothing was written (that is, the mailbox was replaced)."""
     history_id = str(history_id)
     if not history_id.isdigit():
@@ -99,7 +103,9 @@ def update_history_id(user_id: int, history_id: str, gmail_email: str,
                 history_updated_at = CASE WHEN {_CURSOR_ADVANCES} THEN COALESCE(%s, NOW()) ELSE history_updated_at END,
                 updated_at         = NOW()
             WHERE user_id = %s AND lower(gmail_email) = lower(%s)
-        """, (history_id, history_id, history_id, observed_at, user_id, gmail_email)).rowcount == 1
+              AND (%s::int IS NULL OR connection_no = %s::int)
+        """, (history_id, history_id, history_id, observed_at, user_id, gmail_email,
+              connection_no, connection_no)).rowcount == 1
 
 
 def mailbox_is_bound(user_id: int, gmail_email: str) -> bool:
@@ -138,7 +144,7 @@ def get_token_by_email(gmail_email: str) -> "dict | None":
     with get_conn() as conn:
         row = conn.execute("""
             SELECT user_id, gmail_email, refresh_token_enc,
-                   watch_id, watch_expires_at, last_history_id, history_updated_at
+                   watch_id, watch_expires_at, last_history_id, history_updated_at, connection_no
             FROM gmail_tokens
             WHERE gmail_email = %s
         """, (gmail_email,)).fetchone()
@@ -157,7 +163,7 @@ def get_all_tokens() -> list:
     with get_conn() as conn:
         rows = conn.execute("""
             SELECT user_id, gmail_email, refresh_token_enc,
-                   watch_id, watch_expires_at, last_history_id, history_updated_at
+                   watch_id, watch_expires_at, last_history_id, history_updated_at, connection_no
             FROM gmail_tokens
         """).fetchall()
     result = []

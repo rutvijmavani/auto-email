@@ -944,8 +944,13 @@ moves it when it finishes a recovered message (one with a `msg_id`), because a
 recovery that failed part-way through queueing would otherwise lose the messages
 that were never queued.
 
-Every queued message carries the `user_id` that queued it, and the worker drops
-it if the mailbox belongs to another account by then. Just before the gate,
+Every queued message carries the `user_id` that queued it and the
+`connection_no` of the account's connection to the mailbox (`gmail_tokens`: it
+goes up each time the account connects a different mailbox). The worker drops
+the message if the mailbox belongs to another account by then, or if the account
+has reconnected since, even to the same address (away and back); the cursor
+write carries `connection_no` too, so a delayed recovery cannot write a cursor
+for a retired connection. Just before the gate,
 the extraction (after the full message is fetched) and the disambiguation call,
 the worker also checks that the account still owns the mailbox, so mail from a
 replaced mailbox is not sent to the classifier. That check and the call are not one atomic step, so a

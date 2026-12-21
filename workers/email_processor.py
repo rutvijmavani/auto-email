@@ -583,7 +583,7 @@ def _recover_expired_cursor(gmail, token_row: dict, observed_at: datetime) -> st
         profile = gmail.users().getProfile(userId="me").execute()
         recovered = reconcile_expired_cursor(gmail, token_row["user_id"], token_row["gmail_email"],
                                              str(profile["historyId"]), token_row.get("history_updated_at"),
-                                             observed_at)
+                                             observed_at, token_row["connection_no"])
     except Exception as exc:
         logger.error("recovery after expired cursor failed user_id=%s: %s", token_row["user_id"], exc, exc_info=True)
         return "retry"
@@ -631,6 +631,13 @@ def _process_notification(raw_str: str, r) -> str:
     if queued_by is not None and queued_by != user_id:
         logger.warning("mailbox %s moved from user_id=%s to user_id=%s since this was queued — discarding",
                        email_address, queued_by, user_id)
+        return "discard"
+    # The same account may have connected another mailbox since, and later this address again: that is a
+    # new connection, and work queued under the earlier one is not for it.
+    queued_under = payload.get("connection_no")
+    if queued_under is not None and queued_under != token_row["connection_no"]:
+        logger.warning("mailbox %s of user_id=%s was reconnected since this was queued (connection %s, now %s) "
+                       "— discarding", email_address, user_id, queued_under, token_row["connection_no"])
         return "discard"
 
     # Build an authenticated Gmail service

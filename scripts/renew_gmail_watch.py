@@ -51,7 +51,7 @@ def _build_gmail_service(token_row: dict):
 
 
 def _catch_up_missed(gmail, user_id: int, last_history_id: "str | None",
-                     since: "datetime | None" = None) -> bool:
+                     since: "datetime | None", connection_no: int) -> bool:
     """
     After renewing a watch, call history.list from last_history_id to enqueue
     any messages that arrived since the last processing cycle (gap coverage).
@@ -91,7 +91,7 @@ def _catch_up_missed(gmail, user_id: int, last_history_id: "str | None",
         except GMAIL_CALL_ERRORS as exc:
             if isinstance(exc, HttpError) and exc.resp.status == 404:   # the saved cursor is too old to replay from
                 return reconcile_expired_cursor(gmail, user_id, email_address, str(profile["historyId"]), since,
-                                                observed_at)
+                                                observed_at, connection_no)
             logger.warning("history.list failed during catch-up user_id=%s: %s", user_id, exc)
             return False
 
@@ -105,7 +105,7 @@ def _catch_up_missed(gmail, user_id: int, last_history_id: "str | None",
                 msg_id = added.get("message", {}).get("id")
                 if not msg_id:
                     continue
-                enqueue_message(email_address, new_history_id, msg_id, user_id, observed_at)
+                enqueue_message(email_address, new_history_id, msg_id, user_id, observed_at, connection_no)
                 message_count += 1
 
         page_token = resp.get("nextPageToken")
@@ -120,7 +120,7 @@ def _catch_up_missed(gmail, user_id: int, last_history_id: "str | None",
 
     # Advance cursor only after all pages processed successfully
     try:
-        update_history_id(user_id, new_history_id, email_address, observed_at)
+        update_history_id(user_id, new_history_id, email_address, observed_at, connection_no)
     except Exception as exc:
         logger.error("failed to update last_history_id user_id=%s: %s", user_id, exc)
 
@@ -199,7 +199,8 @@ def main() -> int:
         # Catch up on any missed emails before renewing (gap coverage).
         # If catch-up fails, skip renewal: renewing would advance the history
         # cursor past un-processed messages, losing them permanently.
-        if not _catch_up_missed(gmail, user_id, token_row.get("last_history_id"), token_row.get("history_updated_at")):
+        if not _catch_up_missed(gmail, user_id, token_row.get("last_history_id"), token_row.get("history_updated_at"),
+                                token_row["connection_no"]):
             logger.error(
                 "catch-up failed for user_id=%s — skipping watch renewal to avoid losing messages",
                 user_id,

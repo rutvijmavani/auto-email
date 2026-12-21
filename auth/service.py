@@ -117,17 +117,25 @@ def set_role(email, role):
     if role not in ROLES:
         raise AuthError("The role must be one of: %s." % ", ".join(ROLES))
     email = _clean_email(email)
-    user = store.find_user_by_email(email)
-    if user is None or not store.set_role(email, role):
+    if not store.set_role(_the_one_account(email), role):
         raise AuthError("No user with that email.", 404)
+
+
+def _the_one_account(email):
+    """Id of the single account with this email. Admin commands change ONE account, and the password step
+    and the role step must be the same one: with two accounts matching apart from case, refuse and change nothing."""
+    ids = store.find_user_ids_by_email(email)
+    if not ids:
+        raise AuthError("No user with that email.", 404)
+    if len(ids) > 1:
+        raise AuthError("More than one account matches that email apart from case (ids %s). "
+                        "Nothing changed: remove or rename the extra rows first." % ", ".join(map(str, ids)), 409)
+    return ids[0]
 
 
 def set_password(email, password):
     """Admin work (also how a user who existed before sign-in gets a first password). Signs them out everywhere."""
     email = _clean_email(email)
     _check_password(password)
-    user = store.find_user_by_email(email)
-    if user is None:
-        raise AuthError("No user with that email.", 404)
-    store.replace_password(user["id"], hash_password(password))   # new password + all sign-ins ended, together
+    store.replace_password(_the_one_account(email), hash_password(password))   # new password + all sign-ins ended, together
     store.clear_failed_signins(email)

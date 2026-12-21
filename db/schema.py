@@ -1076,6 +1076,10 @@ def init_db():
     # history_updated_at: when last_history_id last moved forward (updated_at also changes on re-authorization
     # and watch renewal, so it cannot say how far back mail may be missing). NULL = unknown.
     c.execute("ALTER TABLE gmail_tokens ADD COLUMN IF NOT EXISTS history_updated_at TIMESTAMPTZ")
+    # connection_no: which connection of this account to a mailbox the row is. It goes up each time the account
+    # connects a DIFFERENT mailbox, so work queued under an earlier connection (even to the same address, after
+    # a switch away and back) can be told apart from the current one and refused.
+    c.execute("ALTER TABLE gmail_tokens ADD COLUMN IF NOT EXISTS connection_no INT NOT NULL DEFAULT 1")
 
     # unmatched_emails: job-related emails where the matching funnel returned
     # 0 candidates. Surfaced in the daily digest so the user can manually act.
