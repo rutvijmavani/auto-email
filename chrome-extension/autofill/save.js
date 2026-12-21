@@ -28,6 +28,7 @@
       || AUTOFILL_SECRET_WORDS.test(label)) return [];
     const value = F.held(el);
     if (AUTOFILL_DIAL_CODE.test(value)) return [];   // a phone's country code is the page's, not an answer
+    if (String(value).length > AUTOFILL_LONG_ANSWER_CHARS) return [];   // an essay is written for one job and one resume: not kept
     if (!value && !seenHeld.has(key)) return [];
     if (value) seenHeld.add(key);
     else seenHeld.delete(key);

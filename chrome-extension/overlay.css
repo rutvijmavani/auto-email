@@ -215,6 +215,8 @@
   font: 12px/1.4 -apple-system, 'Segoe UI', Roboto, sans-serif; text-align: left;
 }
 #jco-fill-panel.jco-inline { position: static; margin: 16px auto; border: 2px solid #1a56db; }
+/* Sites style bare div tags (Ashby overlapped the lines), so the parts are reset first and then set in full. */
+#jco-fill-panel div { all: unset; display: block; box-sizing: border-box; font: 12px/1.4 -apple-system, 'Segoe UI', Roboto, sans-serif; color: inherit; text-align: left; }
 #jco-fill-panel input { display: block; margin: 6px 0; max-width: 100%; }
 /* Greenhouse strips every button to plain text, so the look is set in full here. */
 #jco-fill-panel button {
@@ -225,7 +227,7 @@
 #jco-fill-panel.jco-ok { background: #e6f4ea; border: 2px solid #1e8e3e; }
 #jco-fill-panel.jco-bad { background: #fdecea; border: 2px solid #b3261e; }
 #jco-fill-panel button:disabled { background: #9aa4b2; cursor: default; }
-#jco-fill-panel .jco-job-line { font-weight: bold; margin-bottom: 6px; }
+#jco-fill-panel .jco-job-line { font-weight: bold; margin-bottom: 6px; overflow-wrap: anywhere; }
 #jco-fill-panel .jco-fill-report { margin-top: 8px; white-space: pre-line; max-height: 240px; overflow: auto; }
 
 /* Signed-in row in the Save Job form */
