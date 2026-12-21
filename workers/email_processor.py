@@ -353,7 +353,8 @@ def _update_application(app_id: int, email_status: str, ats_company: "str | None
     """
     Set email_status (and optionally ats_company/ats_title) on an application, only while the user's
     connection to `gmail_email` (the one the message was read from) is still the same connection_no
-    (checked in the same statement as the write), and only the first time this message is applied: the
+    (checked in the same statement as the write, with the token row locked FOR SHARE so a replacement of the
+    mailbox waits for this write to commit, or is seen by it), and only the first time this message is applied: the
     message is recorded in applied_emails in that same statement, so a message delivered again (a retry, a
     recovery batch sent twice) cannot close a second application once the first has left the active set.
     Returns False when the mailbox was replaced or reconnected meanwhile, or the message was applied before:
@@ -365,7 +366,8 @@ def _update_application(app_id: int, email_status: str, ats_company: "str | None
     with get_conn() as conn:
         changed = conn.execute(f"""
             WITH bound AS (SELECT 1 FROM gmail_tokens
-                            WHERE user_id = %s AND lower(gmail_email) = lower(%s) AND connection_no = %s),
+                            WHERE user_id = %s AND lower(gmail_email) = lower(%s) AND connection_no = %s
+                              FOR SHARE),
                  claimed AS (INSERT INTO applied_emails (user_id, gmail_message_id)
                              SELECT %s, %s FROM bound
                              ON CONFLICT DO NOTHING
@@ -407,7 +409,8 @@ def _write_unmatched(
             SELECT %s, %s, %s, %s, %s, %s, %s, %s, %s
              WHERE EXISTS (SELECT 1 FROM gmail_tokens
                             WHERE user_id = %s AND lower(gmail_email) = lower(%s)
-                              AND connection_no = %s)
+                              AND connection_no = %s
+                              FOR SHARE)
             ON CONFLICT (gmail_message_id)
             WHERE gmail_message_id IS NOT NULL
             DO NOTHING

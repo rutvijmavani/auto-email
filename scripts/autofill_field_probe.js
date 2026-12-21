@@ -9,6 +9,9 @@
     '[role="radio"]', '[role="checkbox"]', 'button[aria-haspopup]', '[role="button"][aria-haspopup]',
   ].join(',');
   const SKIP_TYPES = new Set(['hidden', 'submit', 'button', 'reset', 'image', 'password']);
+  // ARIA roles of form controls: on anything but a native <input> the role says what the control is, even
+  // when the element also carries a plain type (<button type="button" role="checkbox">).
+  const CONTROL_ROLES = new Set(['combobox', 'listbox', 'textbox', 'spinbutton', 'radio', 'checkbox']);
 
   const clean = (s) => (s || '').replace(/\s+/g, ' ').trim().slice(0, 200);
 
@@ -71,8 +74,9 @@
       // Our own extension's capture panel is not part of the application form.
       if (el.closest('#job-capture-overlay, #job-capture-toggle')) return;
       // An input with no type attribute is a text input; its resolved type says so (el.type).
-      const type = (el.getAttribute('type') || el.getAttribute('role')
-        || (el.tagName === 'INPUT' ? el.type : el.tagName)).toLowerCase();
+      const role = (el.getAttribute('role') || '').toLowerCase();
+      const type = (el.tagName !== 'INPUT' && CONTROL_ROLES.has(role) ? role
+        : el.getAttribute('type') || role || (el.tagName === 'INPUT' ? el.type : el.tagName)).toLowerCase();
       if (SKIP_TYPES.has(type) && !el.getAttribute('aria-haspopup')) return;
       const { label, from } = labelFor(el, el.getRootNode());
       const isChoice = type === 'radio' || type === 'checkbox';
