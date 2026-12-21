@@ -68,9 +68,15 @@
         const verdict = F.judgeStep(state.before, after, sent, requests);
         logIt({ via, click, formSent: state.formSent, waitedMs: Date.now() - started, afterReload: false },
           state.before, after, verdict, sent, requests);
+        // An unsure click may still be on its way out: a plain form post waits on the server, longer than
+        // the quiet time, and the page leaves afterwards. Keep listening, so the next page can judge it.
+        if (verdict === 'unsure') setTimeout(() => window.removeEventListener('pagehide', leave), AUTOFILL_STEP_PENDING_MS);
+        else window.removeEventListener('pagehide', leave);
         finish(verdict);
-      } finally {
+      } catch (e) {
         window.removeEventListener('pagehide', leave);
+        throw e;
+      } finally {
         run = null;
       }
     };
