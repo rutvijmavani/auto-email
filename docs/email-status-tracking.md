@@ -944,6 +944,14 @@ moves it when it finishes a recovered message (one with a `msg_id`), because a
 recovery that failed part-way through queueing would otherwise lose the messages
 that were never queued.
 
+Redis writes its append-only log once a second (`appendfsync everysec`), so a
+crash could lose queued entries that Postgres had already moved the cursor past.
+Before moving the cursor, recovery therefore waits for Redis to confirm the
+entries are on disk (`WAITAOF`, Redis 7.2+, at most
+`GMAIL_RECOVERY_AOF_WAIT_MS`). If it does not confirm, or AOF is off, the cursor
+stays where it was and the recovery runs again (the repeated messages are
+harmless: processing is idempotent).
+
 Every queued message carries the `user_id` that queued it and the
 `connection_no` of the account's connection to the mailbox (`gmail_tokens`: it
 goes up each time the account connects a different mailbox). The worker drops

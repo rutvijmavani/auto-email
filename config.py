@@ -645,6 +645,9 @@ GMAIL_RECONCILE_MAX_MESSAGES = int(os.getenv("GMAIL_RECONCILE_MAX_MESSAGES", "20
 # ...and never reads further back than this (Gmail keeps history about a week), nor before the last time the
 # mailbox's cursor was written, so mail from before the outage is not sent through classification.
 GMAIL_RECONCILE_MAX_AGE_DAYS = int(os.getenv("GMAIL_RECONCILE_MAX_AGE_DAYS", "7"))
+# Before the cursor moves past recovered mail, Redis must confirm (WAITAOF, Redis 7.2+) that the queued
+# entries are on disk; it waits at most this long. Redis flushes its log once a second, so this is normally ~1 s.
+GMAIL_RECOVERY_AOF_WAIT_MS = int(os.getenv("GMAIL_RECOVERY_AOF_WAIT_MS", "5000"))
 REDIS_EMAIL_DLQ        = "queue:email:dlq"         # LIST — dead-letter queue for failed email jobs (≤200)
 REDIS_CYCLE_START      = "cycle:start"             # STRING — Unix ts of today's cycle start
 REDIS_FEED_VERIFY_PREFIX = "verify:feed"           # STRING per company — set NX with TTL JOBVITE_FEED_VERIFY_INTERVAL_H; present = checked recently

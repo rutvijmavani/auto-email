@@ -13,7 +13,8 @@ from datetime import datetime, timedelta, timezone
 
 from googleapiclient.errors import HttpError
 
-from config import GMAIL_RECONCILE_MAX_AGE_DAYS, GMAIL_RECONCILE_MAX_MESSAGES, REDIS_EMAIL_PUSH
+from config import (GMAIL_RECONCILE_MAX_AGE_DAYS, GMAIL_RECONCILE_MAX_MESSAGES, GMAIL_RECOVERY_AOF_WAIT_MS,
+                    REDIS_EMAIL_PUSH)
 from db.gmail_tokens import update_history_id
 from logger import get_logger
 from workers.redis_client import get_redis
@@ -36,6 +37,18 @@ def enqueue_message(email_address: str, history_id: str, msg_id: str, user_id: i
         "email": email_address, "history_id": history_id, "msg_id": msg_id,
         "user_id": user_id, "connection_no": connection_no, "observed_at": observed_at.isoformat(),
     }))
+
+
+def queued_on_disk() -> bool:
+    """True once Redis has written everything queued so far to its append-only log (WAITAOF, Redis 7.2+).
+    Redis flushes that log only once a second, so without this a crash could lose queued entries after the
+    cursor in Postgres had already moved past them. False when it did not confirm in time or AOF is off."""
+    try:
+        local_synced = get_redis().execute_command("WAITAOF", 1, 0, GMAIL_RECOVERY_AOF_WAIT_MS)[0]
+    except Exception as exc:   # an older Redis, AOF turned off, or a lost connection: do not move the cursor
+        logger.error("could not confirm the recovery queue is on disk: %s", exc)
+        return False
+    return int(local_synced) >= 1
 
 
 def outage_start(since: "datetime | None") -> datetime:
@@ -71,6 +84,10 @@ def reconcile_expired_cursor(gmail, user_id: int, email_address: str, current_hi
             enqueue_message(email_address, current_history_id, msg_id, user_id, observed_at, connection_no)
     except Exception as exc:
         logger.error("could not queue recovered messages user_id=%s: %s", user_id, exc)
+        return False
+    if ids and not queued_on_disk():
+        logger.error("recovered messages for user_id=%s are not confirmed on disk: cursor left untouched, "
+                     "recovery will be repeated", user_id)
         return False
     try:
         written = update_history_id(user_id, current_history_id, email_address, observed_at, connection_no)
