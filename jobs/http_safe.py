@@ -13,6 +13,7 @@ Usage:
 
 import ipaddress
 import socket
+import threading
 from urllib.parse import urlparse, urlunparse
 
 import requests
@@ -238,11 +239,12 @@ class ResponseTooLarge(Exception):
     """Raised by read_bounded_text when a response body exceeds the byte limit."""
 
 
-def read_bounded_bytes(resp, max_bytes=None) -> bytes:
+def read_bounded_bytes(resp, max_bytes=None, cancel=None) -> bytes:
     """
     Read a streamed response (requests or curl_cffi, fetched with stream=True) and
     return its body bytes (content-encoding already undone), raising ResponseTooLarge
     as soon as the body exceeds max_bytes (declared Content-Length is checked first).
+    cancel (a threading.Event): once set, reading stops at the next chunk with TimeoutError.
     Always closes resp.
     """
     limit = max_bytes if max_bytes is not None else _default_max_bytes()
@@ -252,12 +254,49 @@ def read_bounded_bytes(resp, max_bytes=None) -> bytes:
             raise ResponseTooLarge(f"Content-Length {declared} > {limit}")
         buf = bytearray()
         for chunk in resp.iter_content(chunk_size=65536):
+            if cancel is not None and cancel.is_set():
+                raise TimeoutError("read cancelled")
             buf.extend(chunk)
             if len(buf) > limit:
                 raise ResponseTooLarge(f"body exceeds {limit} bytes")
     finally:
         resp.close()
     return bytes(buf)
+
+
+def fetch_bytes_within(session, deadline_s: float, method: str, url: str, **kwargs):
+    """
+    Send one request and read its whole body, all within deadline_s of wall-clock time, however slowly
+    the server sends (the socket timeout only limits each single wait, so a server dripping a byte per
+    wait would never trip it). Returns (status_code, headers, body bytes); raises TimeoutError at the
+    deadline, ResponseTooLarge over the byte limit, or what the request raised.
+    The work runs in its own thread so the caller is released exactly at the deadline even while a read is
+    blocked; the thread is told to stop (it ends at its next chunk, or at the socket timeout at the latest)
+    and its response is closed.
+    """
+    cancel = threading.Event()
+    box: dict = {}
+
+    def work():
+        try:
+            resp = session.request(method, url, stream=True, **kwargs)
+            if cancel.is_set():
+                resp.close()
+                return
+            box["status"], box["headers"] = resp.status_code, dict(resp.headers)
+            box["body"] = read_bounded_bytes(resp, cancel=cancel)
+        except BaseException as exc:   # handed to the caller below
+            box["error"] = exc
+
+    worker = threading.Thread(target=work, name="bounded-fetch", daemon=True)
+    worker.start()
+    worker.join(deadline_s)
+    if worker.is_alive():
+        cancel.set()
+        raise TimeoutError(f"no complete response from {url} within {deadline_s}s")
+    if "error" in box:
+        raise box["error"]
+    return box["status"], box["headers"], box["body"]
 
 
 def read_bounded_text(resp, max_bytes=None) -> str:

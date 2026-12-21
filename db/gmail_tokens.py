@@ -108,13 +108,14 @@ def update_history_id(user_id: int, history_id: str, gmail_email: str,
               connection_no, connection_no)).rowcount == 1
 
 
-def mailbox_is_bound(user_id: int, gmail_email: str) -> bool:
-    """True while this account still owns this mailbox (a replaced mailbox no longer matches)."""
+def mailbox_is_bound(user_id: int, gmail_email: str, connection_no: int) -> bool:
+    """True while this account still has this mailbox under this connection (a replaced mailbox no longer
+    matches, nor does one the account left and came back to: that is a newer connection)."""
     with get_conn() as conn:
         return conn.execute("""
             SELECT 1 FROM gmail_tokens
-            WHERE user_id = %s AND lower(gmail_email) = lower(%s)
-        """, (user_id, gmail_email)).fetchone() is not None
+            WHERE user_id = %s AND lower(gmail_email) = lower(%s) AND connection_no = %s
+        """, (user_id, gmail_email, connection_no)).fetchone() is not None
 
 
 def get_token(user_id: int) -> "dict | None":

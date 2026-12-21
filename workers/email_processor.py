@@ -112,10 +112,11 @@ _PLATFORM_URL_HINTS: dict[str, list[str]] = {
     "jobvite":         ["jobvite.com"],
 }
 
-# Atomic: remove from inflight, push to source queue (retry without losing the item)
+# Atomic: remove the held entry (ARGV[1], exactly as it sits in the list) from inflight and push the entry to
+# queue (ARGV[2]: the same value, or the same payload with its retry fields updated) to the source queue.
 _ATOMIC_REQUEUE_LUA = """
 local removed = redis.call('LREM', KEYS[1], 1, ARGV[1])
-if removed > 0 then redis.call('RPUSH', KEYS[2], ARGV[1]) end
+if removed > 0 then redis.call('RPUSH', KEYS[2], ARGV[2]) end
 return removed
 """
 
@@ -348,11 +349,12 @@ _TERMINAL_STATUSES = frozenset({"rejected", "offer"})
 
 
 def _update_application(app_id: int, email_status: str, ats_company: "str | None", ats_title: "str | None",
-                        user_id: int, gmail_email: str) -> bool:
+                        user_id: int, gmail_email: str, connection_no: int) -> bool:
     """
     Set email_status (and optionally ats_company/ats_title) on an application, only while the user's
-    connected mailbox is still `gmail_email`, the one the message was read from (checked in the same
-    statement as the write). Returns False when the mailbox was replaced meanwhile: nothing is written.
+    connection to `gmail_email` (the one the message was read from) is still the same connection_no
+    (checked in the same statement as the write). Returns False when the mailbox was replaced or
+    reconnected meanwhile: nothing is written.
     Also flips status → 'closed' for terminal email statuses (rejected, offer).
     Uses COALESCE so we never overwrite an already-set ats_company/ats_title with NULL.
     """
@@ -365,14 +367,16 @@ def _update_application(app_id: int, email_status: str, ats_company: "str | None
                    ats_company  = COALESCE(%s, ats_company),
                    ats_title    = COALESCE(%s, ats_title)
              WHERE id = %s AND EXISTS (SELECT 1 FROM gmail_tokens
-                                        WHERE user_id = %s AND lower(gmail_email) = lower(%s))
-        """, (email_status, ats_company, ats_title, app_id, user_id, gmail_email))
+                                        WHERE user_id = %s AND lower(gmail_email) = lower(%s)
+                                          AND connection_no = %s)
+        """, (email_status, ats_company, ats_title, app_id, user_id, gmail_email, connection_no))
         return changed.rowcount == 1
 
 
 def _write_unmatched(
     user_id: int,
     gmail_email: str,
+    connection_no: int,
     email_from: str,
     subject: str,
     company: "str | None",
@@ -382,10 +386,10 @@ def _write_unmatched(
     received_at: "str | None",
     gmail_message_id: "str | None" = None,
 ) -> bool:
-    """Keep a message no application matched, only while the user's connected mailbox is still `gmail_email`,
-    the one it was read from (checked in the same statement as the write). Returns False when the mailbox was
-    replaced meanwhile: nothing is written, so the old mailbox's sender, subject and text do not stay
-    under the account."""
+    """Keep a message no application matched, only while the user's connection to `gmail_email` (the one it
+    was read from) is still the same connection_no (checked in the same statement as the write). Returns False
+    when the mailbox was replaced or reconnected meanwhile: nothing is written, so the old connection's sender,
+    subject and text do not stay under the account."""
     with get_conn() as conn:
         written = conn.execute("""
             INSERT INTO unmatched_emails
@@ -394,19 +398,20 @@ def _write_unmatched(
                  email_snippet, received_at)
             SELECT %s, %s, %s, %s, %s, %s, %s, %s, %s
              WHERE EXISTS (SELECT 1 FROM gmail_tokens
-                            WHERE user_id = %s AND lower(gmail_email) = lower(%s))
+                            WHERE user_id = %s AND lower(gmail_email) = lower(%s)
+                              AND connection_no = %s)
             ON CONFLICT (gmail_message_id)
             WHERE gmail_message_id IS NOT NULL
             DO NOTHING
         """, (user_id, gmail_message_id, email_from, subject, company,
               title, status, body[:300] if body else None,
-              received_at or None, user_id, gmail_email))
+              received_at or None, user_id, gmail_email, connection_no))
         return written.rowcount == 1
 
 
-def _keep_unmatched(user_id: int, gmail_email: str, *fields) -> None:
+def _keep_unmatched(user_id: int, gmail_email: str, connection_no: int, *fields) -> None:
     """_write_unmatched, logging when nothing was written (the mailbox was replaced, or the message was kept before)."""
-    if not _write_unmatched(user_id, gmail_email, *fields):
+    if not _write_unmatched(user_id, gmail_email, connection_no, *fields):
         logger.info("unmatched message not written: user_id=%s no longer has mailbox %s, or it was kept already",
                     user_id, gmail_email)
 
@@ -469,18 +474,19 @@ def _recover_stuck_jobs(r) -> None:
 
 # ── Per-message processing ─────────────────────────────────────────────────────
 
-def _bound_or_log(user_id: int, gmail_email: str, message_id: str, step: str) -> bool:
-    """Checked right before mail content goes to the classifier: the account must still own this mailbox.
+def _bound_or_log(user_id: int, gmail_email: str, connection_no: int, message_id: str, step: str) -> bool:
+    """Checked right before mail content goes to the classifier: the account must still have this mailbox
+    under the same connection.
     The Gmail client was built earlier, so a replaced mailbox's old credential can still read mail;
     this check is what stops that mail from being sent on."""
-    if mailbox_is_bound(user_id, gmail_email):
+    if mailbox_is_bound(user_id, gmail_email, connection_no):
         return True
     logger.warning("not sent to %s: user_id=%s no longer has mailbox %s message_id=%s",
                    step, user_id, gmail_email, message_id)
     return False
 
 
-def _process_message(gmail, user_id: int, gmail_email: str, message_id: str) -> None:
+def _process_message(gmail, user_id: int, gmail_email: str, connection_no: int, message_id: str) -> None:
     """
     Process one Gmail message through the full pipeline:
       gate → (if yes/not_sure) fetch body → extract → match funnel → DB update.
@@ -503,7 +509,7 @@ def _process_message(gmail, user_id: int, gmail_email: str, message_id: str) -> 
     date_str = headers.get("Date") or None
 
     # Gate — subject + sender only (~5-6s warm)
-    if not _bound_or_log(user_id, gmail_email, message_id, "gate"):
+    if not _bound_or_log(user_id, gmail_email, connection_no, message_id, "gate"):
         return
     gate = _gate(subject, sender)
     logger.debug("gate=%s message_id=%s subject=%r", gate, message_id, subject[:80])
@@ -518,7 +524,7 @@ def _process_message(gmail, user_id: int, gmail_email: str, message_id: str) -> 
     snippet = body[:300]
 
     # Extraction — company, title, status (~25-30s). The mailbox check sits after the fetch, right before the call.
-    if not _bound_or_log(user_id, gmail_email, message_id, "extraction"):
+    if not _bound_or_log(user_id, gmail_email, connection_no, message_id, "extraction"):
         return
     extracted = _extract(body)
     company   = (extracted.get("company") or "").strip()
@@ -535,7 +541,7 @@ def _process_message(gmail, user_id: int, gmail_email: str, message_id: str) -> 
     candidates = _match_candidates(user_id, company, title, sender, date_str)
 
     if not candidates:
-        _keep_unmatched(user_id, gmail_email, sender, subject, company, title, status, snippet, date_str, message_id)
+        _keep_unmatched(user_id, gmail_email, connection_no, sender, subject, company, title, status, snippet, date_str, message_id)
         logger.info("unmatched: 0 candidates for company=%r user_id=%s message_id=%s", company, user_id, message_id)
         return
 
@@ -544,7 +550,7 @@ def _process_message(gmail, user_id: int, gmail_email: str, message_id: str) -> 
     else:
         # Layer 4: Qwen disambiguation with /think (~30-60s)
         top3 = candidates[:3]
-        if not _bound_or_log(user_id, gmail_email, message_id, "disambiguation"):
+        if not _bound_or_log(user_id, gmail_email, connection_no, message_id, "disambiguation"):
             return
         app_id = _disambiguate(extracted, top3)
         if app_id is None:
@@ -552,10 +558,10 @@ def _process_message(gmail, user_id: int, gmail_email: str, message_id: str) -> 
                 "disambiguation failed company=%r candidates=%s message_id=%s",
                 company, [c["id"] for c in top3], message_id,
             )
-            _keep_unmatched(user_id, gmail_email, sender, subject, company, title, status, snippet, date_str, message_id)
+            _keep_unmatched(user_id, gmail_email, connection_no, sender, subject, company, title, status, snippet, date_str, message_id)
             return
 
-    if not _update_application(app_id, status, company, title, user_id, gmail_email):
+    if not _update_application(app_id, status, company, title, user_id, gmail_email, connection_no):
         logger.warning("not applied: user_id=%s no longer has mailbox %s (or app_id=%s is gone) message_id=%s",
                        user_id, gmail_email, app_id, message_id)
         return
@@ -712,7 +718,7 @@ def _process_notification(raw_str: str, r) -> str:
     any_failed = False
     for message_id in message_ids:
         try:
-            _process_message(gmail, user_id, token_row["gmail_email"], message_id)
+            _process_message(gmail, user_id, token_row["gmail_email"], token_row["connection_no"], message_id)
         except RuntimeError as exc:
             logger.error("inference error message_id=%s: %s", message_id, exc, exc_info=True)
             any_failed = True
@@ -734,7 +740,7 @@ def _process_notification(raw_str: str, r) -> str:
 
     # Advance the cursor only after all messages processed successfully
     try:
-        update_history_id(user_id, new_history_id, token_row["gmail_email"], observed_at)
+        update_history_id(user_id, new_history_id, token_row["gmail_email"], observed_at, token_row["connection_no"])
     except Exception as exc:
         logger.error("failed to update last_history_id user_id=%s: %s", user_id, exc)
         # Non-fatal: worst case we reprocess the same messages on the next notification
@@ -802,7 +808,7 @@ def run_worker(once: bool = False) -> None:
             check = json.loads(raw_str)
             retry_after = check.get("_retry_after", 0)
             if retry_after and time.time() < retry_after:
-                r.eval(_ATOMIC_REQUEUE_LUA, 2, _INFLIGHT_KEY, REDIS_EMAIL_PUSH, raw_str)
+                r.eval(_ATOMIC_REQUEUE_LUA, 2, _INFLIGHT_KEY, REDIS_EMAIL_PUSH, raw_str, raw_str)
                 time.sleep(1)
                 if once:
                     break
@@ -833,7 +839,7 @@ def run_worker(once: bool = False) -> None:
                 payload["_attempts"]    = attempts + 1
                 payload["_retry_after"] = time.time() + delay
                 new_raw = json.dumps(payload)
-                r.eval(_ATOMIC_REQUEUE_LUA, 2, _INFLIGHT_KEY, REDIS_EMAIL_PUSH, new_raw)
+                r.eval(_ATOMIC_REQUEUE_LUA, 2, _INFLIGHT_KEY, REDIS_EMAIL_PUSH, raw_str, new_raw)
                 logger.info(
                     "retry attempt=%d delay=%ds email=%s",
                     attempts + 1, delay, payload.get("email"),

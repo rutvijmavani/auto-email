@@ -58,6 +58,14 @@ if ! _rcli ping > /dev/null 2>&1; then
     exit 1
 fi
 
+# ── Redis 7.2 or newer: Gmail recovery waits on WAITAOF before it moves a cursor ─
+REDIS_VERSION="$(_rcli INFO server | tr -d '\r' | sed -n 's/^redis_version://p')"
+if ! printf '%s\n7.2.0\n' "$REDIS_VERSION" | sort -V -C -r; then
+    echo "[ERROR] Redis $REDIS_VERSION is older than 7.2: WAITAOF (used before the Gmail cursor moves) is missing."
+    echo "        Upgrade Redis to 7.2 or newer."
+    exit 1
+fi
+
 REDIS_VERSION=$(_rcli INFO server 2>/dev/null | grep redis_version | cut -d: -f2 | tr -d '[:space:]' || true)
 echo ""
 echo "► Redis version: $REDIS_VERSION"

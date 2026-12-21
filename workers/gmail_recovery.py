@@ -26,27 +26,32 @@ logger = get_logger(__name__)
 GMAIL_CALL_ERRORS = (HttpError, OSError)
 
 
-def enqueue_message(email_address: str, history_id: str, msg_id: str, user_id: int,
-                    observed_at: datetime, connection_no: int) -> None:
-    """Hand one message to email_processor like a Pub/Sub notification, plus who queued it (user_id: the
-    worker drops it if the mailbox belongs to another account by then), under which connection of that
-    account to the mailbox (connection_no: the worker drops it if the account has connected a different
-    mailbox since, even if it later came back to this address) and when the cursor was read
-    (observed_at: saved with the cursor)."""
-    get_redis().lpush(REDIS_EMAIL_PUSH, json.dumps({
-        "email": email_address, "history_id": history_id, "msg_id": msg_id,
-        "user_id": user_id, "connection_no": connection_no, "observed_at": observed_at.isoformat(),
-    }))
-
-
-def queued_on_disk() -> bool:
-    """True once Redis has written everything queued so far to its append-only log (WAITAOF, Redis 7.2+).
-    Redis flushes that log only once a second, so without this a crash could lose queued entries after the
-    cursor in Postgres had already moved past them. False when it did not confirm in time or AOF is off."""
+def queue_durably(email_address: str, history_id: str, msg_ids: "list[str]", user_id: int,
+                  observed_at: datetime, connection_no: int) -> bool:
+    """Hand messages (oldest first) to email_processor like Pub/Sub notifications, and return True only once
+    Redis has them in its append-only log on disk.
+    Each payload says who queued it (user_id: the worker drops it if the mailbox belongs to another account by
+    then), under which connection of that account to the mailbox (connection_no: dropped if the account has
+    connected a different mailbox since, even if it later came back to this address) and when the cursor was
+    read (observed_at).
+    Redis flushes its log only once a second, so without the wait a crash could lose queued entries after the
+    cursor in Postgres had already moved past them. WAITAOF covers only writes made on its own connection, so
+    the pushes and the wait go out as one pipeline on one connection; if that connection drops, the whole
+    batch is sent again (duplicates are harmless: processing is idempotent). False when Redis did not confirm
+    in time, AOF is off, it is older than 7.2 or the call failed: the caller must then leave the cursor."""
+    if not msg_ids:
+        return True
+    pipe = get_redis().pipeline(transaction=False)
+    for msg_id in msg_ids:
+        pipe.lpush(REDIS_EMAIL_PUSH, json.dumps({
+            "email": email_address, "history_id": history_id, "msg_id": msg_id,
+            "user_id": user_id, "connection_no": connection_no, "observed_at": observed_at.isoformat(),
+        }))
+    pipe.execute_command("WAITAOF", 1, 0, GMAIL_RECOVERY_AOF_WAIT_MS)
     try:
-        local_synced = get_redis().execute_command("WAITAOF", 1, 0, GMAIL_RECOVERY_AOF_WAIT_MS)[0]
-    except Exception as exc:   # an older Redis, AOF turned off, or a lost connection: do not move the cursor
-        logger.error("could not confirm the recovery queue is on disk: %s", exc)
+        local_synced = pipe.execute()[-1][0]
+    except Exception as exc:
+        logger.error("could not queue the recovery batch durably user_id=%s: %s", user_id, exc)
         return False
     return int(local_synced) >= 1
 
@@ -79,14 +84,9 @@ def reconcile_expired_cursor(gmail, user_id: int, email_address: str, current_hi
         logger.warning("messages.list failed during reconcile user_id=%s: %s", user_id, exc)
         return False
     ids = [m["id"] for m in listed.get("messages", []) if m.get("id")]
-    try:
-        for msg_id in reversed(ids):   # Gmail lists newest first; the worker is FIFO, so queue oldest first
-            enqueue_message(email_address, current_history_id, msg_id, user_id, observed_at, connection_no)
-    except Exception as exc:
-        logger.error("could not queue recovered messages user_id=%s: %s", user_id, exc)
-        return False
-    if ids and not queued_on_disk():
-        logger.error("recovered messages for user_id=%s are not confirmed on disk: cursor left untouched, "
+    # Gmail lists newest first; the worker is FIFO, so queue oldest first
+    if not queue_durably(email_address, current_history_id, list(reversed(ids)), user_id, observed_at, connection_no):
+        logger.error("recovered messages for user_id=%s are not safely queued: cursor left untouched, "
                      "recovery will be repeated", user_id)
         return False
     try:

@@ -622,6 +622,8 @@ CAREER_DETECTOR_MAX_API_PROBES = int(os.getenv("CAREER_DETECTOR_MAX_API_PROBES",
 CAREER_DETECTOR_LISTING_PAGES  = int(os.getenv("CAREER_DETECTOR_LISTING_PAGES",     "2"))
 CAREER_DETECTOR_DETAIL_SAMPLE  = int(os.getenv("CAREER_DETECTOR_DETAIL_SAMPLE",     "3"))
 # Max bytes read from any single career-page / JS-bundle / API response (career_detector, career_page)
+# Wall-clock limit for one browser sub-request in the job scraper (request and whole body), in seconds
+JOB_SCRAPER_REQUEST_DEADLINE_S = float(os.getenv("JOB_SCRAPER_REQUEST_DEADLINE_S", "60"))
 HTTP_FETCH_MAX_BYTES           = int(os.getenv("HTTP_FETCH_MAX_BYTES",   str(10 * 1024 * 1024)))
 if HTTP_FETCH_MAX_BYTES <= 0:
     raise ValueError(f"HTTP_FETCH_MAX_BYTES must be > 0, got {HTTP_FETCH_MAX_BYTES}")

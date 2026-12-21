@@ -27,7 +27,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from db.gmail_tokens import get_all_tokens, update_watch, update_history_id
 from logger import get_logger, init_logging
-from workers.gmail_recovery import GMAIL_CALL_ERRORS, enqueue_message, queued_on_disk, reconcile_expired_cursor
+from workers.gmail_recovery import GMAIL_CALL_ERRORS, queue_durably, reconcile_expired_cursor
 
 init_logging("renew_gmail_watch")
 logger = get_logger(__name__)
@@ -75,7 +75,7 @@ def _catch_up_missed(gmail, user_id: int, last_history_id: "str | None",
 
     email_address = profile["emailAddress"]
 
-    message_count = 0
+    msg_ids = []
     new_history_id = last_history_id
     page_token = None
 
@@ -105,23 +105,18 @@ def _catch_up_missed(gmail, user_id: int, last_history_id: "str | None",
                 msg_id = added.get("message", {}).get("id")
                 if not msg_id:
                     continue
-                enqueue_message(email_address, new_history_id, msg_id, user_id, observed_at, connection_no)
-                message_count += 1
+                msg_ids.append(msg_id)
 
         page_token = resp.get("nextPageToken")
         if not page_token:
             break
 
-    if message_count:
-        logger.info(
-            "gap catch-up: enqueued %d message(s) for user_id=%s",
-            message_count, user_id,
-        )
-
-    # Advance cursor only after all pages processed successfully, and the queued messages are on Redis's disk
-    if message_count and not queued_on_disk():
+    # Advance the cursor only after all pages were read and the messages are safely queued (on Redis's disk)
+    if not queue_durably(email_address, new_history_id, msg_ids, user_id, observed_at, connection_no):
         logger.error("queued messages for user_id=%s are not confirmed on disk — cursor left untouched", user_id)
         return False
+    if msg_ids:
+        logger.info("gap catch-up: enqueued %d message(s) for user_id=%s", len(msg_ids), user_id)
     try:
         update_history_id(user_id, new_history_id, email_address, observed_at, connection_no)
     except Exception as exc:

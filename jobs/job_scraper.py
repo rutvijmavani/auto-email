@@ -21,7 +21,8 @@ from urllib.parse import urlparse , urlunparse
 import requests
 from bs4 import BeautifulSoup
 
-from jobs.http_safe import is_public_http_url, make_safe_session, read_bounded_bytes
+from config import JOB_SCRAPER_REQUEST_DEADLINE_S
+from jobs.http_safe import fetch_bytes_within, is_public_http_url, make_safe_session
 from logger import get_logger
 
 logger = get_logger(__name__)
@@ -416,19 +417,19 @@ class PlaywrightScraper:
         try:
             headers = {k: v for k, v in request.headers.items()
                        if k.lower() not in PlaywrightScraper._DROPPED_REQUEST_HEADERS}
-            # Streamed and read with a byte limit: a page cannot make us hold an unbounded body in memory.
-            # The bytes stay bytes (images, scripts and fonts are passed on unchanged, never decoded to text).
-            response = session.request(request.method, request.url, headers=headers,
-                                       data=request.post_data_buffer, allow_redirects=False, timeout=30,
-                                       stream=True)
-            body = read_bounded_bytes(response)   # also closes the response
+            # Read with a byte limit and a wall-clock deadline: a page cannot make us hold an unbounded body in
+            # memory, nor wait on a server that sends slowly for ever. The bytes stay bytes (images, scripts and
+            # fonts are passed on unchanged, never decoded to text).
+            status, response_headers, body = fetch_bytes_within(
+                session, JOB_SCRAPER_REQUEST_DEADLINE_S, request.method, request.url, headers=headers,
+                data=request.post_data_buffer, allow_redirects=False, timeout=30)
         except Exception as e:
             logger.warning("Blocked or failed browser request %s: %s", request.url, e)
             route.abort()
             return
         route.fulfill(
-            status=response.status_code,
-            headers={k: v for k, v in response.headers.items()
+            status=status,
+            headers={k: v for k, v in response_headers.items()
                      if k.lower() not in PlaywrightScraper._DROPPED_RESPONSE_HEADERS},
             body=body,
         )

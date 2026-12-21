@@ -6,7 +6,7 @@
   const SELECTOR = [
     'input', 'select', 'textarea', '[contenteditable]:not([contenteditable="false"])',
     '[role="combobox"]', '[role="listbox"]', '[role="textbox"]', '[role="spinbutton"]',
-    '[role="radio"]', '[role="checkbox"]', 'button[aria-haspopup]',
+    '[role="radio"]', '[role="checkbox"]', 'button[aria-haspopup]', '[role="button"][aria-haspopup]',
   ].join(',');
   const SKIP_TYPES = new Set(['hidden', 'submit', 'button', 'reset', 'image', 'password']);
 
@@ -58,6 +58,11 @@
     return 'visible';
   };
 
+  // A native radio group is the radios of one name in one form (or none) within one tree; it is required
+  // when any member is, and every member then reports it.
+  const radioGroupRequired = (el) => el.name && [...el.getRootNode().querySelectorAll('input[type="radio"]')]
+    .some((m) => m.name === el.name && m.form === el.form && m.required);
+
   const fields = [];
   const blockedFrames = [];
 
@@ -85,7 +90,8 @@
         label_from: from,
         group: group === label ? '' : group,
         required: el.required || el.getAttribute('aria-required') === 'true'
-          || (type === 'radio' && el.closest('[role="radiogroup"]')?.getAttribute('aria-required') === 'true'),
+          || (type === 'radio' && (el.closest('[role="radiogroup"]')?.getAttribute('aria-required') === 'true'
+            || radioGroupRequired(el))),
         visibility: visibility(el),
         automation_id: el.getAttribute('data-automation-id')
           || el.closest('[data-automation-id]')?.getAttribute('data-automation-id') || '',

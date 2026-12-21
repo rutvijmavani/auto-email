@@ -947,8 +947,10 @@ that were never queued.
 Redis writes its append-only log once a second (`appendfsync everysec`), so a
 crash could lose queued entries that Postgres had already moved the cursor past.
 Before moving the cursor, recovery therefore waits for Redis to confirm the
-entries are on disk (`WAITAOF`, Redis 7.2+, at most
-`GMAIL_RECOVERY_AOF_WAIT_MS`). If it does not confirm, or AOF is off, the cursor
+entries are on disk (`WAITAOF`, **Redis 7.2 or newer with AOF on**, at most
+`GMAIL_RECOVERY_AOF_WAIT_MS`; `deploy/configure-redis.sh` refuses an older
+Redis). The pushes and the wait go out as one pipeline on one connection,
+because `WAITAOF` covers only writes made on its own connection. If it does not confirm, or AOF is off, the cursor
 stays where it was and the recovery runs again (the repeated messages are
 harmless: processing is idempotent).
 
@@ -1273,3 +1275,19 @@ deployment environment:
    wget https://huggingface.co/Qwen/Qwen3-8B-GGUF/resolve/main/Qwen3-8B-Q4_K_M.gguf \
      -O /home/opc/mail/models/Qwen3-8B-Q4_K_M.gguf
    ```
+
+### Operating notes for recovery
+
+- Watch renewal now needs Redis to confirm AOF durability whenever the catch-up
+  finds messages. If it cannot (Redis older than 7.2, AOF off, timeout), the
+  renewal for that mailbox fails and is retried on the next run; entries already
+  pushed stay queued and the next catch-up pushes them again (harmless). Check
+  that renewal succeeded (`renew_gmail_watch` log), not only that Redis and the
+  email processor are running.
+- Queued recovery work carries `connection_no`, and every write the worker makes
+  (cursor, application status, unmatched mail) is conditional on the same
+  `connection_no`. If the code is ever rolled back to a version that does not
+  know `connection_no`, that version can replace a mailbox without raising it.
+  Before rolling forward again, check `gmail_tokens` against what each account
+  has actually connected and clear any queued items for mailboxes that changed
+  (`queue:email:push`, `queue:email:push:inflight:*`).
