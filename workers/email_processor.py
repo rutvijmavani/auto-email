@@ -512,14 +512,14 @@ def _process_message(gmail, user_id: int, gmail_email: str, message_id: str) -> 
         logger.debug("gate=no — discarding message_id=%s", message_id)
         return
 
-    # Fetch full body (only when gate says yes or not_sure, and the mailbox is still this account's)
-    if not _bound_or_log(user_id, gmail_email, message_id, "extraction"):
-        return
+    # Fetch full body (only when gate says yes or not_sure)
     full    =gmail.users().messages().get(userId="me", id=message_id, format="full").execute()
     body    = _extract_body(full.get("payload", {}))
     snippet = body[:300]
 
-    # Extraction — company, title, status (~25-30s)
+    # Extraction — company, title, status (~25-30s). The mailbox check sits after the fetch, right before the call.
+    if not _bound_or_log(user_id, gmail_email, message_id, "extraction"):
+        return
     extracted = _extract(body)
     company   = (extracted.get("company") or "").strip()
     title     = extracted.get("title") or None
@@ -718,6 +718,12 @@ def _process_notification(raw_str: str, r) -> str:
 
     if any_failed:
         return "retry"
+
+    # A recovered message carries the cursor of the whole batch it came from. Only the producer moves the
+    # cursor, after it has queued the whole batch (gmail_recovery.reconcile_expired_cursor): if the worker
+    # moved it on one item, a batch the producer failed to finish queueing would never be listed again.
+    if direct_msg_id:
+        return "done"
 
     # Advance the cursor only after all messages processed successfully
     try:

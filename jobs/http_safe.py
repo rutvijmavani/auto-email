@@ -238,11 +238,12 @@ class ResponseTooLarge(Exception):
     """Raised by read_bounded_text when a response body exceeds the byte limit."""
 
 
-def read_bounded_text(resp, max_bytes=None) -> str:
+def read_bounded_bytes(resp, max_bytes=None) -> bytes:
     """
     Read a streamed response (requests or curl_cffi, fetched with stream=True) and
-    return its decoded text, raising ResponseTooLarge as soon as the body exceeds
-    max_bytes (declared Content-Length is checked first). Always closes resp.
+    return its body bytes (content-encoding already undone), raising ResponseTooLarge
+    as soon as the body exceeds max_bytes (declared Content-Length is checked first).
+    Always closes resp.
     """
     limit = max_bytes if max_bytes is not None else _default_max_bytes()
     try:
@@ -256,10 +257,16 @@ def read_bounded_text(resp, max_bytes=None) -> str:
                 raise ResponseTooLarge(f"body exceeds {limit} bytes")
     finally:
         resp.close()
+    return bytes(buf)
+
+
+def read_bounded_text(resp, max_bytes=None) -> str:
+    """read_bounded_bytes, decoded to text with the response's own encoding (UTF-8 when unknown)."""
+    body = read_bounded_bytes(resp, max_bytes)
     try:
-        return bytes(buf).decode(getattr(resp, "encoding", None) or "utf-8", errors="replace")
+        return body.decode(getattr(resp, "encoding", None) or "utf-8", errors="replace")
     except LookupError:
-        return bytes(buf).decode("utf-8", errors="replace")
+        return body.decode("utf-8", errors="replace")
 
 
 def _default_max_bytes() -> int:

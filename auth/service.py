@@ -73,10 +73,12 @@ def sign_up(email, name, password):
         raise AuthError("Enter your name.")
     _check_password(password)
     password_hash = hash_password(password)
-    user = store.create_user(email, name, password_hash)
+    token = secrets.token_urlsafe(32)
+    # Account and first session in one transaction: if the session cannot be written, no account is left.
+    user = store.create_user_with_session(email, name, password_hash, _token_hash(token), AUTH_SESSION_DAYS)
     if user is None:
         raise AuthError("That email already has an account. Sign in instead.", 409)
-    return _start_session(user, password_hash)
+    return {"token": token, "user": _public(user)}
 
 
 def sign_in(email, password):

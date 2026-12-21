@@ -939,13 +939,16 @@ Recovery is bounded: it lists INBOX mail received after the outage began
 (`history_updated_at`), at most `GMAIL_RECONCILE_MAX_AGE_DAYS` (7) days back and
 `GMAIL_RECONCILE_MAX_MESSAGES` (200) messages. Mail older than that, or beyond
 that count, is not recovered. The cursor only moves after the messages are
-queued, and only forward.
+queued, and only forward. Only this recovery moves the cursor: the worker never
+moves it when it finishes a recovered message (one with a `msg_id`), because a
+recovery that failed part-way through queueing would otherwise lose the messages
+that were never queued.
 
 Every queued message carries the `user_id` that queued it, and the worker drops
 it if the mailbox belongs to another account by then. Just before the gate,
-the extraction and the disambiguation call, the worker also checks that the
-account still owns the mailbox, so mail from a replaced mailbox is not sent to
-the classifier. That check and the call are not one atomic step, so a
+the extraction (after the full message is fetched) and the disambiguation call,
+the worker also checks that the account still owns the mailbox, so mail from a
+replaced mailbox is not sent to the classifier. That check and the call are not one atomic step, so a
 replacement landing between them can still let one call through.
 
 ### Unmatched email duplicates on retry

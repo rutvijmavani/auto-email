@@ -10,13 +10,30 @@ def find_user_by_email(email):
                             "WHERE lower(email) = lower(%s)", (email,)).fetchone()
 
 
-def create_user(email, name, password_hash):
+def _insert_user(conn, email, name, password_hash):
     """The new row is always a normal user. Returns the row, or None if the email is taken."""
+    return conn.execute(
+        "INSERT INTO users (email, name, password_hash) SELECT %s, %s, %s "
+        "WHERE NOT EXISTS (SELECT 1 FROM users WHERE lower(email) = lower(%s)) "
+        "ON CONFLICT DO NOTHING RETURNING " + USER_COLUMNS, (email, name, password_hash, email)).fetchone()
+
+
+def create_user(email, name, password_hash):
+    """Makes the account alone. Returns the row, or None if the email is taken."""
     with get_conn() as conn:
-        return conn.execute(
-            "INSERT INTO users (email, name, password_hash) SELECT %s, %s, %s "
-            "WHERE NOT EXISTS (SELECT 1 FROM users WHERE lower(email) = lower(%s)) "
-            "ON CONFLICT DO NOTHING RETURNING " + USER_COLUMNS, (email, name, password_hash, email)).fetchone()
+        return _insert_user(conn, email, name, password_hash)
+
+
+def create_user_with_session(email, name, password_hash, token_hash, days):
+    """Sign-up: the account and its first sign-in are written in ONE transaction, so a failure on the
+    second leaves no account behind. Returns the user row, or None if the email is taken."""
+    with get_conn() as conn:
+        user = _insert_user(conn, email, name, password_hash)
+        if user is None:
+            return None
+        conn.execute("INSERT INTO auth_session (token_hash, user_id, expires_at) "
+                     "VALUES (%s, %s, NOW() + make_interval(days => %s))", (token_hash, user["id"], days))
+        return user
 
 
 def set_role(email, role):
