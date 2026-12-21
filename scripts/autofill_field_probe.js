@@ -65,7 +65,9 @@
     root.querySelectorAll(SELECTOR).forEach((el) => {
       // Our own extension's capture panel is not part of the application form.
       if (el.closest('#job-capture-overlay, #job-capture-toggle')) return;
-      const type = (el.getAttribute('type') || el.getAttribute('role') || el.tagName).toLowerCase();
+      // An input with no type attribute is a text input; its resolved type says so (el.type).
+      const type = (el.getAttribute('type') || el.getAttribute('role')
+        || (el.tagName === 'INPUT' ? el.type : el.tagName)).toLowerCase();
       if (SKIP_TYPES.has(type) && !el.getAttribute('aria-haspopup')) return;
       const { label, from } = labelFor(el, el.getRootNode());
       const isChoice = type === 'radio' || type === 'checkbox';

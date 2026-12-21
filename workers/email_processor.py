@@ -48,7 +48,7 @@ from rapidfuzz import fuzz
 
 from config import REDIS_EMAIL_PUSH, REDIS_EMAIL_DLQ, REDIS_DB_MAINTENANCE, REDIS_GEMINI_LOCK
 from db.connection import get_conn
-from db.gmail_tokens import get_token_by_email, update_history_id
+from db.gmail_tokens import get_token_by_email, mailbox_is_bound, update_history_id
 from logger import get_logger, init_logging
 from workers.gmail_recovery import reconcile_expired_cursor
 from workers.heartbeat import Heartbeat
@@ -469,6 +469,17 @@ def _recover_stuck_jobs(r) -> None:
 
 # ── Per-message processing ─────────────────────────────────────────────────────
 
+def _bound_or_log(user_id: int, gmail_email: str, message_id: str, step: str) -> bool:
+    """Checked right before mail content goes to the classifier: the account must still own this mailbox.
+    The Gmail client was built earlier, so a replaced mailbox's old credential can still read mail;
+    this check is what stops that mail from being sent on."""
+    if mailbox_is_bound(user_id, gmail_email):
+        return True
+    logger.warning("not sent to %s: user_id=%s no longer has mailbox %s message_id=%s",
+                   step, user_id, gmail_email, message_id)
+    return False
+
+
 def _process_message(gmail, user_id: int, gmail_email: str, message_id: str) -> None:
     """
     Process one Gmail message through the full pipeline:
@@ -492,6 +503,8 @@ def _process_message(gmail, user_id: int, gmail_email: str, message_id: str) -> 
     date_str = headers.get("Date") or None
 
     # Gate — subject + sender only (~5-6s warm)
+    if not _bound_or_log(user_id, gmail_email, message_id, "gate"):
+        return
     gate = _gate(subject, sender)
     logger.debug("gate=%s message_id=%s subject=%r", gate, message_id, subject[:80])
 
@@ -499,8 +512,10 @@ def _process_message(gmail, user_id: int, gmail_email: str, message_id: str) -> 
         logger.debug("gate=no — discarding message_id=%s", message_id)
         return
 
-    # Fetch full body (only when gate says yes or not_sure)
-    full    = gmail.users().messages().get(userId="me", id=message_id, format="full").execute()
+    # Fetch full body (only when gate says yes or not_sure, and the mailbox is still this account's)
+    if not _bound_or_log(user_id, gmail_email, message_id, "extraction"):
+        return
+    full    =gmail.users().messages().get(userId="me", id=message_id, format="full").execute()
     body    = _extract_body(full.get("payload", {}))
     snippet = body[:300]
 
@@ -529,6 +544,8 @@ def _process_message(gmail, user_id: int, gmail_email: str, message_id: str) -> 
     else:
         # Layer 4: Qwen disambiguation with /think (~30-60s)
         top3 = candidates[:3]
+        if not _bound_or_log(user_id, gmail_email, message_id, "disambiguation"):
+            return
         app_id = _disambiguate(extracted, top3)
         if app_id is None:
             logger.warning(

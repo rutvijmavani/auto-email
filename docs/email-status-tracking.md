@@ -916,21 +916,37 @@ Gmail retains history records for approximately 7 days. If
 returns HTTP 404. The generic retry path would loop forever on a stale
 cursor that will never become valid.
 
-**Fix:** detect `HttpError` with status 404 on `history.list`, reset the
-cursor to the current notification's `history_id` (which is always fresh),
-and return `"discard"`:
+**Fix:** detect `HttpError` with status 404 on `history.list` and run the same
+recovery the daily renewal runs (`workers/gmail_recovery.reconcile_expired_cursor`),
+so it does not matter which of the two meets the 404 first:
 
 ```python
 except HttpError as exc:
     if exc.resp.status == 404:
-        logger.warning("startHistoryId expired — resetting cursor to %s", history_id)
-        update_history_id(user_id, history_id, token_row["gmail_email"])
-        return "discard"   # missed messages unrecoverable; cursor now valid
+        logger.warning("startHistoryId expired — recovering missed mail")
+        # getProfile gives Gmail's current cursor; INBOX mail since the outage began is
+        # queued (oldest first), then the cursor moves to the current one.
+        return _recover_expired_cursor(gmail, token_row, observed_at)
     return "retry"
 ```
 
-Missed messages during the gap are unrecoverable, but the cursor is
-immediately reset so all future notifications work correctly.
+`_recover_expired_cursor` returns `"discard"` when recovery succeeded (this
+notification is finished; the recovered messages are queued separately) and
+`"retry"` when it failed (Gmail error, or the mailbox was replaced meanwhile),
+so a failed recovery is tried again instead of silently losing the gap.
+
+Recovery is bounded: it lists INBOX mail received after the outage began
+(`history_updated_at`), at most `GMAIL_RECONCILE_MAX_AGE_DAYS` (7) days back and
+`GMAIL_RECONCILE_MAX_MESSAGES` (200) messages. Mail older than that, or beyond
+that count, is not recovered. The cursor only moves after the messages are
+queued, and only forward.
+
+Every queued message carries the `user_id` that queued it, and the worker drops
+it if the mailbox belongs to another account by then. Just before the gate,
+the extraction and the disambiguation call, the worker also checks that the
+account still owns the mailbox, so mail from a replaced mailbox is not sent to
+the classifier. That check and the call are not one atomic step, so a
+replacement landing between them can still let one call through.
 
 ### Unmatched email duplicates on retry
 
