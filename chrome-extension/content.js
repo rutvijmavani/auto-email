@@ -757,18 +757,7 @@
     armTimer();
   }
 
-  // Intercept pushState/replaceState via a main-world script injection.
-  // Isolated-world assignment to history.pushState does not intercept the
-  // page's own SPA navigation calls in Chrome MV3.
-  (function () {
-    const s = document.createElement('script');
-    s.textContent = `(function(){['pushState','replaceState'].forEach(function(m){
-      var orig=history[m].bind(history);
-      history[m]=function(){orig.apply(history,arguments);
-        window.postMessage({type:'__jcp_nav'},'*');};});})();`;
-    (document.head || document.documentElement).appendChild(s);
-    s.remove();
-  })();
+  // history.pushState/replaceState are wrapped by nav-watch.js (main world), which posts __jcp_nav.
   window.addEventListener('message', function (e) {
     if (e.source === window && e.data && e.data.type === '__jcp_nav') onUrlChange();
   });

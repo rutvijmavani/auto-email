@@ -14,6 +14,7 @@ const AUTOFILL_ASK_RETRY_MS = 600;         // a sleeping or restarted extension 
 const AUTOFILL_CX_ITEMS = '[role="gridcell"], [role="option"]';   // one choice of an Oracle list: older pages use cells, newer ones options
 const AUTOFILL_JOB_LINE_MISSING = 'not found';   // the panel's company / job title line, when a part is not decided
 const AUTOFILL_JOB_LINE_REFRESH_MS = 2000;   // the line is read again while the panel is up: the clues arrive late
+const AUTOFILL_LONG_ANSWER_CHARS = 250;   // an answer longer than this is an essay for one job: never kept (the question's length does not matter)
 const AUTOFILL_DIAL_CODE = /^\+\d{1,4}\b/;   // what a phone box's country-code list shows: "+1 (United States)"
 const AUTOFILL_BLOCK_WAIT_MS = 8000;        // wait for a new job/school block or pop-up after "Add"
 const AUTOFILL_AUTO_READ = true;            // open dropdowns on their own to read their choices

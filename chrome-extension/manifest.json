@@ -121,7 +121,7 @@
       "all_frames": true,
       "run_at": "document_start",
       "world": "MAIN",
-      "js": ["autofill/net-watch.js"]
+      "js": ["autofill/net-watch.js", "nav-watch.js"]
     }
   ],
   "action": {
