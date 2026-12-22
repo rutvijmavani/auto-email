@@ -306,15 +306,24 @@ def _sent_before_application(app: dict, sent: "date | None") -> bool:
     return bool(sent and applied and sent < applied - timedelta(days=1))
 
 
-def _message_date(date_header: "str | None") -> "date | None":
+def _message_time(date_header: "str | None", internal_date_ms: "str | int | None") -> "datetime | None":
+    """When the message was sent: its Date header, else Gmail's own receive time (internalDate, milliseconds
+    since the epoch) when the header is missing or unreadable. None when neither can be read."""
     try:
-        return parsedate_to_datetime(date_header).date() if date_header else None
-    except (TypeError, ValueError, OverflowError):   # OverflowError: a year or offset beyond what date can hold
+        sent = parsedate_to_datetime(date_header) if date_header else None
+        if sent is not None:
+            sent.date()   # a year or offset beyond what date can hold raises here, not later
+            return sent if sent.tzinfo else sent.replace(tzinfo=timezone.utc)
+    except (TypeError, ValueError, OverflowError):
+        pass
+    try:
+        return datetime.fromtimestamp(int(internal_date_ms) / 1000, tz=timezone.utc)
+    except (TypeError, ValueError, OverflowError, OSError):
         return None
 
 
 def _match_candidates(user_id: int, company: str, title: "str | None", email_from: str,
-                      date_header: "str | None" = None) -> list:
+                      sent: "date | None" = None) -> list:
     """
     Run Layers 1-3 of the matching funnel.
 
@@ -325,7 +334,6 @@ def _match_candidates(user_id: int, company: str, title: "str | None", email_fro
     """
     platform = _SENDER_TO_PLATFORM.get(_sender_domain(email_from))
     candidates = _get_candidates(user_id, platform)
-    sent = _message_date(date_header)
 
     matched = []
     for app in candidates:
@@ -538,7 +546,7 @@ def _process_message(gmail, user_id: int, gmail_email: str, connection_no: int, 
     headers  = {h["name"]: h["value"] for h in meta.get("payload", {}).get("headers", [])}
     subject  = headers.get("Subject", "")
     sender   = headers.get("From", "")
-    date_str = headers.get("Date") or None
+    sent_at  = _message_time(headers.get("Date"), meta.get("internalDate"))
 
     # Gate — subject + sender only (~5-6s warm)
     if not _bound_or_log(user_id, gmail_email, connection_no, message_id, "gate"):
@@ -570,10 +578,16 @@ def _process_message(gmail, user_id: int, gmail_email: str, connection_no: int, 
     logger.info("extracted company=%r title=%r status=%r message_id=%s", company, title, status, message_id)
 
     # Layers 1-3: ATS domain filter + fuzzy match
-    candidates = _match_candidates(user_id, company, title, sender, date_str)
+    # A message with no usable time cannot be checked against the application date: it is kept for you to
+    # look at, never applied automatically.
+    if sent_at is None:
+        logger.warning("no usable date on message_id=%s: kept as unmatched, not applied", message_id)
+        _keep_unmatched(user_id, gmail_email, connection_no, sender, subject, company, title, status, snippet, None, message_id)
+        return
+    candidates = _match_candidates(user_id, company, title, sender, sent_at.date())
 
     if not candidates:
-        _keep_unmatched(user_id, gmail_email, connection_no, sender, subject, company, title, status, snippet, date_str, message_id)
+        _keep_unmatched(user_id, gmail_email, connection_no, sender, subject, company, title, status, snippet, sent_at, message_id)
         logger.info("unmatched: 0 candidates for company=%r user_id=%s message_id=%s", company, user_id, message_id)
         return
 
@@ -590,7 +604,7 @@ def _process_message(gmail, user_id: int, gmail_email: str, connection_no: int, 
                 "disambiguation failed company=%r candidates=%s message_id=%s",
                 company, [c["id"] for c in top3], message_id,
             )
-            _keep_unmatched(user_id, gmail_email, connection_no, sender, subject, company, title, status, snippet, date_str, message_id)
+            _keep_unmatched(user_id, gmail_email, connection_no, sender, subject, company, title, status, snippet, sent_at, message_id)
             return
 
     if not _update_application(app_id, status, company, title, user_id, gmail_email, connection_no, message_id):

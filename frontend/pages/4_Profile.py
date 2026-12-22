@@ -65,11 +65,14 @@ with st.form("profile"):
 
     saved = st.form_submit_button("Save profile", type="primary")
 
+refresh = False   # the form above was drawn from the old profile; draw it again from the saved one, but only
+                  # after the resume widgets below exist, so an upload chosen but not yet saved is kept
 if saved:
     if service.save(user["id"], changes):
         st.session_state["profile_saved"] = True
-        st.rerun()   # the form above was drawn from the old profile; draw it again from the saved one
-    st.success("Nothing changed.")
+        refresh = True
+    else:
+        st.success("Nothing changed.")
 elif st.session_state.pop("profile_saved", False):
     st.success("Profile saved.")
 
@@ -90,3 +93,6 @@ if upload is not None and st.button("Save resume"):
         st.rerun()
     except service.ProfileError as e:
         st.error(str(e))
+
+if refresh:
+    st.rerun()

@@ -1267,7 +1267,7 @@ Index: `user_id` with `created_at`.
 
 - VM: table `autofill_fill_log` (`db/schema_autofill.py`, created by `init_db()` on deploy; primary key
   `(user_id, fill_id)`), `db/autofill_fill_log.py` (SQL only), `autofill_fill_log/service.py` (the rules),
-  route `POST /autofill/fills` in `api.py` (needs sign-in; `{"fills": [...]}`; replies `{new, skipped}`).
+  route `POST /autofill/fills` in `api.py` (needs sign-in; `{"fills": [...]}`; replies `{new, skipped, taken}`: `taken` is how many fills from the start of the list were dealt with (stored, already stored, or skipped as not valid); fills past `AUTOFILL_FILL_LOG_MAX_FILLS` are not taken, and the sender removes only the first `taken` rows of the batch it sent and keeps the rest for the next try).
   A row that cannot be right is skipped, never fatal: a number missing or not whole, an id that is empty or too
   long, a click time older than `AUTOFILL_FILL_LOG_MAX_AGE_DAYS` or in the future, or parts that exceed the
   whole (`filled + left_blank = total_questions`, `filled_required <= filled` and `<= required_questions`,
@@ -1835,8 +1835,10 @@ test it can be read (does not restore anything):
 
 Use the `pg_restore` from the configured tools folder (`PG_BIN_DIR` in the project's `.env`,
 empty = the one on PATH), not whichever one PATH finds first: an older one cannot read a
-newer server's dump. Run it from the project folder on the VM. The whole remote command is in
-single quotes so PowerShell sends it as it is (it evaluates nothing and removes no quotes). The
+newer server's dump. Run it from the project folder on the VM. The remote script is piped in
+through standard input (`ssh ... bash -s`), so no quote in it passes through PowerShell's
+argument passing, which in Windows PowerShell 5.1 (Legacy mode) strips the double quotes inside a
+single-quoted argument. The
 VM reads `PG_BIN_DIR` from `.env` with `python-dotenv` from the project's virtual environment
 (`venv/bin/python`, where `python-dotenv` is installed), and `pg_restore` runs only if that lookup
 succeeded, the same way `scripts/backup_db.py` and
@@ -1844,7 +1846,9 @@ succeeded, the same way `scripts/backup_db.py` and
 quoted. With a folder set it runs `<folder>/pg_restore`; with none set it runs plain `pg_restore` from PATH:
 
 ```powershell
-ssh opc@<vm-address> 'cd <project-folder> && d=$(venv/bin/python -c "import os; from dotenv import load_dotenv; load_dotenv(); print(os.environ.get(\"PG_BIN_DIR\", \"\").strip())") && "${d:+$d/}pg_restore" --list /mnt/backups/<newest-file>.dump | head -n 5'
+@'
+cd <project-folder> && d=$(venv/bin/python -c "import os; from dotenv import load_dotenv; load_dotenv(); print(os.environ.get('PG_BIN_DIR', '').strip())") && "${d:+$d/}pg_restore" --list /mnt/backups/<newest-file>.dump | head -n 5
+'@ | ssh opc@<vm-address> bash -s
 ```
 
 If it is NOT there, find out why, in this order (nothing guessed; each is a thing to look at):
