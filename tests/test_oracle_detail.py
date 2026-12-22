@@ -30,6 +30,14 @@ class TestFetchJobDetail(unittest.TestCase):
         job = self.fetch({"items": [{"ExternalDescriptionStr": "&lt;p&gt;Build things&lt;/p&gt;"}]})
         self.assertEqual(job["description"], "Build things")
 
+    def test_escaped_markup_after_leading_text_is_read_as_markup(self):
+        job = self.fetch({"items": [{"ExternalDescriptionStr": "Overview &lt;p&gt;Build things&lt;/p&gt;"}]})
+        self.assertNotIn("<p>", job["description"])
+        self.assertIn("Build things", job["description"])
+
+    def test_a_less_than_sign_before_a_letter_in_plain_text_stays_text(self):
+        self.assertEqual(oracle_hcm._field_text("if a&lt;b and c"), "if a<b and c")
+
     def test_a_field_that_decodes_to_blank_is_left_out(self):
         self.assertEqual(oracle_hcm._field_text("&nbsp;"), "")
 

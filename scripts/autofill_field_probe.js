@@ -33,7 +33,10 @@
     const tries = [
       ['label', el.labels && el.labels.length ? textOf(el.labels[0]) : ''],
       ['aria-labelledby', byIds(root, el.getAttribute('aria-labelledby'))],
-      ['aria-label', el.tagName === 'BUTTON' ? '' : clean(el.getAttribute('aria-label'))],
+      // A dropdown button's aria-label can carry the chosen value, so it is not a label; a button that is a
+      // checkbox or radio has a fixed one.
+      ['aria-label', el.tagName === 'BUTTON' && !['radio', 'checkbox'].includes(el.getAttribute('role'))
+        ? '' : clean(el.getAttribute('aria-label'))],
       // Fixed text inside a custom radio/checkbox is its own label (before legend/wrapper, which name the
       // whole group); never for editable controls, whose text is the answer.
       ['content', ['radio', 'checkbox'].includes(el.getAttribute('role')) && el.tagName !== 'INPUT' ? textOf(el) : ''],

@@ -382,21 +382,23 @@ _DESCRIPTION_FIELDS = (
 )
 
 
-# Only real HTML tag names: a field that opens with a literal like "&lt;String&gt;" is plain text.
-_ESCAPED_MARKUP_START = re.compile(
-    r"\s*&lt;/?(?:p|br|div|span|ul|ol|li|b|i|u|em|strong|h[1-6]"
-    r"|table|thead|tbody|tfoot|tr|td|th|caption|a|blockquote|pre|code|hr|section|article|font|small|sub|sup)\b",
+# An escaped, complete HTML tag ("&lt;p&gt;", "&lt;/li&gt;", "&lt;a href=x&gt;") with a real tag name, anywhere in
+# the field (text can come before the first one). A literal like "&lt;String&gt;" or "a&lt;b" is plain text.
+_ESCAPED_MARKUP = re.compile(
+    r"&lt;/?(?:p|br|div|span|ul|ol|li|b|i|u|em|strong|h[1-6]"
+    r"|table|thead|tbody|tfoot|tr|td|th|caption|a|blockquote|pre|code|hr|section|article|font|small|sub|sup)"
+    r"(?:\s[^<>]*?)?/?&gt;",
     re.IGNORECASE)
 
 
 def _field_text(value):
     """One description field as plain text. Three shapes arrive:
     real HTML: clean_html reads it, decoding entities in the text only (a literal "&lt;String&gt;" shows as <String>);
-    markup sent wholly escaped ("&lt;p&gt;...&lt;/p&gt;", no "<" and it begins with an escaped tag): decoded once, then read as HTML;
+    markup sent escaped ("&lt;p&gt;...&lt;/p&gt;", no "<" and an escaped tag somewhere in it): decoded once, then read as HTML;
     plain text: read as is, then its escaped literals are decoded for display."""
     if "<" in value:
         return clean_html(value)
-    if _ESCAPED_MARKUP_START.match(value):
+    if _ESCAPED_MARKUP.search(value):
         return clean_html(html.unescape(value))
     return html.unescape(clean_html(value)).strip()   # a field that is only "&nbsp;" decodes to blank: leave it out
 

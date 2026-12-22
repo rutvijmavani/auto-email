@@ -40,14 +40,14 @@ from email.utils import parsedate_to_datetime
 
 import google.auth.exceptions
 from google.auth.transport.requests import Request
-from config import EMAIL_LLM_PROVIDER, LLM_BASE_URL
+from config import EMAIL_LLM_GEMINI_MODEL, EMAIL_LLM_PROVIDER, LLM_BASE_URL
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
 from rapidfuzz import fuzz
 
 from config import REDIS_EMAIL_PUSH, REDIS_EMAIL_DLQ, REDIS_DB_MAINTENANCE, REDIS_GEMINI_LOCK
-from db.connection import get_conn
+from db.connection import DAILY_LIMITS, get_conn
 from db.gmail_tokens import get_token_by_email, mailbox_is_bound, update_history_id
 from logger import get_logger, init_logging
 from workers.gmail_recovery import reconcile_expired_cursor
@@ -775,6 +775,12 @@ def run_worker(once: bool = False) -> None:
         )
     if EMAIL_LLM_PROVIDER == "gemini" and not (os.environ.get("GEMINI_API_KEY_USER_1") or os.environ.get("GOOGLE_API_KEY")):
         raise RuntimeError("GEMINI_API_KEY_USER_1 (or GOOGLE_API_KEY) not set — required when EMAIL_LLM_PROVIDER=gemini")
+    if EMAIL_LLM_PROVIDER == "gemini" and EMAIL_LLM_GEMINI_MODEL not in DAILY_LIMITS:
+        # Without a quota entry every classification is refused, so each mail would be retried and then
+        # dead-lettered while the worker looks healthy: refuse to start instead.
+        raise RuntimeError(
+            f"EMAIL_LLM_GEMINI_MODEL {EMAIL_LLM_GEMINI_MODEL!r} has no entry in DAILY_LIMITS (db/connection.py)"
+        )
     if EMAIL_LLM_PROVIDER == "local" and not LLM_BASE_URL:
         logger.error(
             "LLM_BASE_URL is not set — start llama-server and set LLM_BASE_URL in .env "
