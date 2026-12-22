@@ -261,8 +261,11 @@ const AUTOFILL_TITLE_OPENING = /^(?:(?:jobs?|careers?|apply|application|hiring)\
 const AUTOFILL_TITLE_SITE_LABEL = /\b(?:careers?|jobs?)\s*$/i;
 
 // A required box or list with these words is a consent: it is given, and listed in the panel.
-const AUTOFILL_CONSENT_WORDS = /\bconsent\b|\backnowledg|\bi (accept|agree|certify|attest)\b|privacy (notice|policy)|receive .{0,40}\b(sms|text message|whatsapp)/i;
+const AUTOFILL_CONSENT_WORDS = /\bconsent\b|\backnowledg|\bi (accept|agree|certify|attest)\b|\bterms (and|&) conditions\b|\bterms of (use|service)\b|privacy (notice|policy)|receive .{0,40}\b(sms|text message|whatsapp)/i;
 // A required text box with these words asks you to sign: it gets your legal name.
+// A date box titled like this holds the day you fill the form in, so it gets the computer's date of that day:
+// it changes every day, so it is never a saved answer ("Date", "Today's date", "Date signed").
+const AUTOFILL_TODAY_DATE_TITLE = /^(today'?s date|date( (signed|of signature|completed))?|signature date)$/i;
 const AUTOFILL_SIGN_WORDS = /\bi (hereby )?(certify|attest|acknowledge|agree)\b|\be-?signature\b/i;
 const AUTOFILL_CONSENT_ANSWERS = ['yes', 'i accept', 'i agree', 'i consent', 'i acknowledge', 'accept', 'agree',
   'acknowledge'];

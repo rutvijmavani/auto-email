@@ -44,6 +44,7 @@
         "autofill/widgets/dropdown.js",
         "autofill/widgets/search-select.js",
         "autofill/widgets/date-part.js",
+        "autofill/today-date.js",
         "autofill/widgets/choice-group.js",
         "autofill/widgets/checkbox.js",
         "autofill/widgets/lever-location.js",

@@ -24,7 +24,7 @@
   const onForm = () => F.fields().flatMap((el) => {
     const key = F.keyOf(el);
     const label = F.labelOf(el);
-    if (F.isSignature(el) || F.onlyChoice.has(key) || F.noOption.has(key) || (F.isList(el) && F.isConsent(el))
+    if (F.isSignature(el) || F.todayPart(el) !== null || F.onlyChoice.has(key) || F.noOption.has(key) || (F.isList(el) && F.isConsent(el))
       || AUTOFILL_SECRET_WORDS.test(label)) return [];
     const value = F.held(el);
     if (AUTOFILL_DIAL_CODE.test(value)) return [];   // a phone's country code is the page's, not an answer
