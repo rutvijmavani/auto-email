@@ -420,8 +420,25 @@ def _write_unmatched(
         return written.rowcount == 1
 
 
+def _already_applied(user_id: int, gmail_message_id: "str | None") -> bool:
+    """True when this message already updated an application (its row in applied_emails)."""
+    if not gmail_message_id:
+        return False
+    with get_conn() as conn:
+        return conn.execute(
+            "SELECT 1 FROM applied_emails WHERE user_id = %s AND gmail_message_id = %s",
+            (user_id, gmail_message_id),
+        ).fetchone() is not None
+
+
 def _keep_unmatched(user_id: int, gmail_email: str, connection_no: int, *fields) -> None:
-    """_write_unmatched, logging when nothing was written (the mailbox was replaced, or the message was kept before)."""
+    """_write_unmatched, logging when nothing was written (the mailbox was replaced, or the message was kept before).
+    A message that already updated an application is not kept: its application has left the active set, so
+    a delivery again finds no candidate, and it is not an unmatched message."""
+    message_id = fields[7] if len(fields) > 7 else None   # same order as _write_unmatched's remaining arguments
+    if _already_applied(user_id, message_id):
+        logger.info("unmatched message not written: message_id=%s was applied before", message_id)
+        return
     if not _write_unmatched(user_id, gmail_email, connection_no, *fields):
         logger.info("unmatched message not written: user_id=%s no longer has mailbox %s, or it was kept already",
                     user_id, gmail_email)

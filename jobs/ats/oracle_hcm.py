@@ -382,12 +382,16 @@ _DESCRIPTION_FIELDS = (
 )
 
 
+# Longest attribute text read inside one escaped tag. Bounded so a text with many "&lt;p " and no closing "&gt;"
+# is not rescanned to its end from every candidate (linear, not quadratic).
+_ESCAPED_TAG_MAX_ATTRS = 2000
+
 # An escaped, complete HTML tag ("&lt;p&gt;", "&lt;/li&gt;", "&lt;a href=x&gt;") with a real tag name, anywhere in
 # the field (text can come before the first one). A literal like "&lt;String&gt;" or "a&lt;b" is plain text.
 _ESCAPED_MARKUP = re.compile(
     r"&lt;/?(?:p|br|div|span|ul|ol|li|b|i|u|em|strong|h[1-6]"
     r"|table|thead|tbody|tfoot|tr|td|th|caption|a|blockquote|pre|code|hr|section|article|font|small|sub|sup)"
-    r"(?:\s[^<>]*?)?/?&gt;",
+    r"(?:\s[^<>]{0,%d}?)?/?&gt;" % _ESCAPED_TAG_MAX_ATTRS,
     re.IGNORECASE)
 
 
