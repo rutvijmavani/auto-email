@@ -266,6 +266,9 @@ const AUTOFILL_CONSENT_WORDS = /\bconsent\b|\backnowledg|\bi (accept|agree|certi
 // A date box titled like this holds the day you fill the form in, so it gets the computer's date of that day:
 // it changes every day, so it is never a saved answer ("Date", "Today's date", "Date signed").
 const AUTOFILL_TODAY_DATE_TITLE = /^(today'?s date|date( (signed|of signature|completed))?|signature date)$/i;
+// ...and only where the step also asks for the person's name or signature (a signing block: "Name" and "Date"),
+// so a date asked for another reason, with the same short title, is never filled with today's date.
+const AUTOFILL_SIGNING_COMPANION = /^(your |full |legal |printed )*name\b|\bsignature\b/i;
 const AUTOFILL_SIGN_WORDS = /\bi (hereby )?(certify|attest|acknowledge|agree)\b|\be-?signature\b/i;
 const AUTOFILL_CONSENT_ANSWERS = ['yes', 'i accept', 'i agree', 'i consent', 'i acknowledge', 'accept', 'agree',
   'acknowledge'];
