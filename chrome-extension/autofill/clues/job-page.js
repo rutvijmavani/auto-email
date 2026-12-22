@@ -10,7 +10,11 @@
     if (own) return own;
     const params = new URLSearchParams(location.search);
     const ids = new URLSearchParams(AUTOFILL_DRAFT_ID_PARAMS.filter((name) => params.has(name)).map((name) => [name, params.get(name)]));
-    return `${location.origin}${location.pathname.replace(AUTOFILL_DRAFT_PAGE_PATH, '')}${ids.size ? `?${ids}` : ''}`;
+    const path = location.pathname.replace(AUTOFILL_DRAFT_PAGE_PATH, '');
+    // Nothing names a job and the path is this page's own: the "job page" would be this site's bare portal
+    // address, and opening that signs the person out (SuccessFactors). There is no job page to read then.
+    if (!ids.size && path === location.pathname) return null;
+    return `${location.origin}${path}${ids.size ? `?${ids}` : ''}`;
   };
 
   const fromReply = async (url) => {
@@ -45,6 +49,7 @@
   // The job page as a record: from the reply when it has words, else from a hidden frame.
   const record = async () => {
     const url = jobPageUrl();
+    if (!url) return null;
     const doc = await fromReply(url);
     const read = doc && readDocument(doc);
     return read && read.text.length >= AUTOFILL_CLUE_SHELL_CHARS ? read : fromFrame(url);

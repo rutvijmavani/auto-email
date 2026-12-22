@@ -2,7 +2,8 @@
 // platform only says which boxes make up each block.
 //   F.fillHistory(readBlocks, addFor)
 //     readBlocks() gives the blocks the page has right now, in page order: [{ el, label, part }],
-//     part is 'month', 'day', 'year' for a date box and '' otherwise. addFor(kind), optional, gives
+//     part is 'month', 'day', 'year' for a date box, 'date' for one box that takes the whole date
+//     (its widget has dateText(el, {year, month, day}, isEnd)), and '' otherwise. addFor(kind), optional, gives
 //     the "Add" of a kind's section; without it that "Add" is looked for after the last block.
 //     Gives back panel lines.
 // When more is saved than the page has blocks for, the section's "Add" is pressed, once per entry.
@@ -21,7 +22,14 @@
   const kindOf = (block) => Object.keys(AUTOFILL_HISTORY)
     .find((kind) => block.some((box) => columnOf(kind, box) === AUTOFILL_HISTORY[kind].key[0]));
 
-  const valueOf = (entry, column, part) => entry[part ? `${column}_${part}` : column] || '';
+  // A box that takes a whole date ('date') is written by the box's own widget from the saved parts.
+  const valueOf = (entry, column, part, box) => {
+    if (part === 'date') {
+      const parts = { year: entry[`${column}_year`], month: entry[`${column}_month`], day: entry[`${column}_day`] };
+      return F.widgetOf(box.el).dateText(box.el, parts, column === 'end');
+    }
+    return entry[part ? `${column}_${part}` : column] || '';
+  };
 
   // What a saved value may be called on the page.
   const namesOf = (box, value) => {
@@ -86,7 +94,7 @@
       const el = F.live(box.el);
       if (!el) continue;
       const here = { ...box, el };
-      const value = valueOf(entry, box.column, box.part);
+      const value = valueOf(entry, box.column, box.part, box);
       const now = F.held(el);
       const label = `${name}: ${box.label}${box.part ? ` ${box.part}` : ''}`;
       if (!value) {

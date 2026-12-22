@@ -141,6 +141,19 @@ const AUTOFILL_DRAFT_ID_PARAMS = ['gh_jid', 'token', 'for', 'job', 'jobId'];
 const AUTOFILL_SECRET_WORDS = /password|passcode|verification code|security (answer|code)|social security|\bssn\b|national id|passport|tax id|card number|date of birth/i;
 // The first option of a list that only asks you to choose.
 const AUTOFILL_PLACEHOLDER_WORDS = /^[-—\s]*(select|choose|please (select|choose)|make a selection)\b|^[-—\s]*$/i;
+// SuccessFactors: its dropdown is a text box of this class with a list beside it; "No Selection" is
+// that list's empty choice. A work or school entry is one table layout. Its dates are UI5 pickers
+// (widgets/ui5-date.js), written the way the picker's placeholder says; this pattern is the fallback.
+const AUTOFILL_SF_PICKLIST_CLASS = 'rcmpaginatedselectinput';
+const AUTOFILL_SF_NO_SELECTION = /^no selection$/i;
+// the page after the submit (seen on a real form): "Your Application has been sent. Thank you!"
+const AUTOFILL_SF_SENT = /your application has been sent/i;
+const AUTOFILL_SF_ENTRY = 'table.axial';
+// the "+ Add Another" link of a section; its aria-label names the section. Seen on a real form: only the
+// education one ("Add Another What is your educational background?"); the work wording is a guess.
+const AUTOFILL_SF_ADD = 'a[role="button"].fd-link';
+const AUTOFILL_SF_SECTIONS = { school: /educat/i, work: /work|employ|experience/i };
+const AUTOFILL_UI5_DATE_PATTERN = 'MM/DD/YYYY';
 // iCIMS repeats blocks. These hold facts about you (the first block is used); work and school
 // blocks are filled from your saved jobs and schools. The value names the block: "Phone type".
 const AUTOFILL_ICIMS_ENTRIES = {
@@ -160,8 +173,8 @@ const AUTOFILL_HISTORY = {
     boxes: {
       employer: /^(employer|company)( name)?$/i,
       title: /^(job )?title$/i,
-      current: /^(i currently work here|current (role|job))$/i,   // before the dates: ticking it can take "To" away
-      start: /^(start date|date started|from)$/i,
+      current: /^(i currently work here|current (role|job)|is this your current position\??)$/i,   // before the dates: ticking it can take "To" away
+      start: /^(start date|date started|from( date)?)$/i,
       end: /^(end date|date ended|to)$/i,
       country: /^(employer )?country$/i,
       state: /^(employer )?state( ?\/ ?province)?$/i,
@@ -176,14 +189,14 @@ const AUTOFILL_HISTORY = {
     title: 'School',
     key: ['school', 'degree'],
     boxes: {
-      school: /^(school( or university)?|university|college)$/i,
+      school: /^(school( or university)?|university|college|institution)$/i,
       other_school: /^other school$/i,
       degree: /^degree$/i,
       major: /^(major|field of study|area of study|discipline)$/i,
       minor: /^minor$/i,
       gpa: /^(gpa|overall result \(gpa\))$/i,
       graduated: /^did you graduate\??$/i,
-      start: /^(start date|date started|from)$/i,
+      start: /^(start date|date started|from( date)?)$/i,
       end: /^(end date|date ended|to( \(actual or expected\))?|graduation date)$/i,
     },
   },
