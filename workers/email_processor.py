@@ -708,7 +708,7 @@ def _process_notification(raw_str: str, r) -> str:
     except google.auth.exceptions.RefreshError as exc:
         logger.error(
             "OAuth revoked for user_id=%s email=%s — "
-            "user must re-authorize at /oauth/start?user_id=%s: %s",
+            "user_id=%s must sign in and link Gmail again (POST /oauth/start): %s",
             user_id, email_address, user_id, exc,
         )
         return "discard"
@@ -716,7 +716,7 @@ def _process_notification(raw_str: str, r) -> str:
         if "invalid_grant" in str(exc):
             logger.error(
                 "OAuth revoked for user_id=%s email=%s — "
-                "user must re-authorize at /oauth/start?user_id=%s",
+                "user_id=%s must sign in and link Gmail again (POST /oauth/start)",
                 user_id, email_address, user_id,
             )
             return "discard"

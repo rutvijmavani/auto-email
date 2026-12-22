@@ -7,7 +7,7 @@ import time
 from datetime import datetime, timezone
 
 import requests as _requests
-from flask import Flask, g, request, jsonify, make_response, redirect
+from flask import Flask, g, request, jsonify, make_response
 from dotenv import load_dotenv
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import Flow
@@ -323,21 +323,20 @@ def _make_flow(redirect_uri: str) -> Flow:
 _OAUTH_NONCE_TTL = 600   # seconds — nonce expires after 10 minutes
 
 
-@app.route('/oauth/start')
+@app.route('/oauth/start', methods=['POST'])
+@require_role()
 def oauth_start():
     """
-    Begin the OAuth flow for a user. Visit this URL once per user to grant
-    Gmail read access.
+    Begin the OAuth flow for the signed-in user. Answers with the Google consent URL
+    ({"url": ...}); the client then sends the browser there. On approval, Google calls
+    /oauth/callback.
 
-    Query param: user_id (int) — must already exist in the users table.
-
-    Redirects to Google's consent screen. On approval, Google calls /oauth/callback.
+    The account to link is the signed-in one (g.user), never a user_id the request names:
+    Google consent authorizes a mailbox, not the Pipeline account it is attached to.
     The OAuth state param carries a one-time server-generated nonce (not user_id
     directly) so user_id is never exposed in the redirect URI.
     """
-    user_id = request.args.get("user_id", type=int)
-    if not user_id:
-        return jsonify({"error": "user_id required"}), 400
+    user_id = g.user['id']
 
     redirect_uri = _get_redirect_uri()
     nonce = secrets.token_urlsafe(32)
@@ -357,8 +356,8 @@ def oauth_start():
         prompt="consent",   # force refresh token on every auth
         state=nonce,
     )
-    logger.info("oauth/start redirecting user_id=%s to Google consent", user_id)
-    return redirect(auth_url)
+    logger.info("oauth/start: consent url issued for user_id=%s", user_id)
+    return jsonify({"url": auth_url})
 
 
 @app.route('/oauth/callback')

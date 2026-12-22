@@ -180,7 +180,7 @@ def main() -> int:
         except google.auth.exceptions.RefreshError as exc:
             logger.error(
                 "OAuth revoked for user_id=%s email=%s — "
-                "user must re-authorize at /oauth/start?user_id=%s: %s",
+                "user_id=%s must sign in and link Gmail again (POST /oauth/start): %s",
                 user_id, gmail_email, user_id, exc,
             )
             errors += 1
@@ -189,7 +189,7 @@ def main() -> int:
             if "invalid_grant" in str(exc):
                 logger.error(
                     "OAuth revoked for user_id=%s email=%s — "
-                    "user must re-authorize at /oauth/start?user_id=%s",
+                    "user_id=%s must sign in and link Gmail again (POST /oauth/start)",
                     user_id, gmail_email, user_id,
                 )
                 errors += 1

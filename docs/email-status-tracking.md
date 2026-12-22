@@ -487,7 +487,7 @@ that acts as a stable redirect shim — registered once in Google Console,
 never changes, and always follows the current tunnel:
 
 ```text
-User visits /oauth/start
+Signed-in user: POST /oauth/start (the account is the signed-in one) → {url} → browser goes there
     ↓
 api.py fetches GIST_CONFIG_URL → reads current api_base
     ↓
@@ -1163,7 +1163,7 @@ cleanup.
 |---|---|---|
 | `workers/email_processor.py` | Implemented | Long-running daemon — reads Redis List, runs Qwen inference, 4-layer matching funnel, DB status update, retry/DLQ for transient failures, unmatched_emails write for 0-match |
 | `scripts/renew_gmail_watch.py` | Implemented | Daily watch renewal — checks all users' watch_expires_at, renews those within 48 hours |
-| `api.py` | Modified | Added `POST /email-push` webhook endpoint (writes to Redis List, returns 200); added `GET /oauth/start` and `GET /oauth/callback` endpoints for one-time user authorization |
+| `api.py` | Modified | Added `POST /email-push` webhook endpoint (writes to Redis List, returns 200); added `POST /oauth/start` (signed-in only) and `GET /oauth/callback` endpoints for one-time user authorization |
 | `db/schema.py` | Modified | Added `gmail_tokens` table and `unmatched_emails` table |
 | `workers/watchdog.py` | Modified | Added `pipeline-api` and `email-processor` to `check_systemd_services()`; extended `_check_dlq_health()` to cover `queue:email:dlq`; added 30-day cleanup for `unmatched_emails` |
 | `deploy/systemd/email-processor.service` | Implemented | systemd unit for the email processor daemon |
@@ -1259,7 +1259,7 @@ deployment environment:
    one authorized redirect URI:
    `https://mail-oauth-redirect.rutvijmavani.workers.dev/oauth/callback`
    This never changes — the Cloudflare Worker handles all future tunnel URL
-   changes automatically. Each user authorizes once via `/oauth/start?user_id=N`.
+   changes automatically. Each user authorizes once by signing in and calling `POST /oauth/start`.
 4. **Cloudflare Worker** — Deploy `mail-oauth-redirect` to Cloudflare Workers
    (free tier). Already live at
    `https://mail-oauth-redirect.rutvijmavani.workers.dev`. Reads `api_base`

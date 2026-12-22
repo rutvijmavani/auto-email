@@ -1066,6 +1066,14 @@ AUTOFILL_FILL_LOG_MAX_AGE_DAYS = int(os.getenv("AUTOFILL_FILL_LOG_MAX_AGE_DAYS",
 AUTOFILL_FILL_LOG_CLOCK_SKEW_MINUTES = int(os.getenv("AUTOFILL_FILL_LOG_CLOCK_SKEW_MINUTES", "10"))
 AUTOFILL_FILL_LOG_ID_MAX = int(os.getenv("AUTOFILL_FILL_LOG_ID_MAX", "64"))
 
+# The VM's receiver of the autofill server's log lines (scripts/autofill_log_receiver.py). It listens on
+# the VM's Tailscale address only: no sign-in, the private link is the proof. HOST must be set (the
+# address `tailscale ip -4` shows) or the receiver will not start; PORT and the largest request follow.
+AUTOFILL_LOG_RECEIVER_HOST = os.getenv("AUTOFILL_LOG_RECEIVER_HOST", "")
+AUTOFILL_LOG_RECEIVER_PORT = int(os.getenv("AUTOFILL_LOG_RECEIVER_PORT", "5056"))
+AUTOFILL_LOG_RECEIVER_MAX_BYTES = int(os.getenv("AUTOFILL_LOG_RECEIVER_MAX_BYTES", "400000"))
+AUTOFILL_LOG_RECEIVER_MAX_MSG_CHARS = int(os.getenv("AUTOFILL_LOG_RECEIVER_MAX_MSG_CHARS", "8000"))
+
 # Sign-in (auth/): how long a sign-in lasts, the shortest password, and the password-hash cost.
 AUTH_SESSION_DAYS = int(os.getenv("AUTH_SESSION_DAYS", "30"))
 AUTH_PASSWORD_MIN_LENGTH = int(os.getenv("AUTH_PASSWORD_MIN_LENGTH", "10"))
@@ -1085,3 +1093,13 @@ REDIS_START_LATENCY_HASH = "worker:start_latency"   # HASH worker type -> slowes
 # Tracked by company_poll_stats.warming_polls_remaining (NULL = STABLE).
 WARMING_POLLS_COUNT     = 3                     # polls at fixed interval before STABLE
 WARMING_INTERVAL_S      = 2 * 3600             # 2h fixed interval during WARMING
+
+# ── Published-email finder (jobs/published_email.py, scripts/find_email.py) ───
+# Only addresses a company's own pages print are reported; nothing is guessed.
+FIND_EMAIL_PAGE_WORDS     = [w.strip() for w in os.getenv(
+    "FIND_EMAIL_PAGE_WORDS", "contact,about,team,career,job,people,company,leadership").split(",") if w.strip()]
+FIND_EMAIL_MAX_PAGES      = int(os.getenv("FIND_EMAIL_MAX_PAGES", "15"))     # pages read per company
+FIND_EMAIL_TIMEOUT_S      = int(os.getenv("FIND_EMAIL_TIMEOUT_S", "10"))
+FIND_EMAIL_CONTEXT_LEVELS = int(os.getenv("FIND_EMAIL_CONTEXT_LEVELS", "4")) # how far up the page a name may sit from its address
+FIND_EMAIL_CONTEXT_CHARS  = int(os.getenv("FIND_EMAIL_CONTEXT_CHARS", "300"))
+FIND_EMAIL_USER_AGENT     = os.getenv("FIND_EMAIL_USER_AGENT", "Mozilla/5.0 (compatible; recruiter-pipeline-email-finder)")
