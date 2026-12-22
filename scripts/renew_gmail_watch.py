@@ -120,7 +120,10 @@ def _catch_up_missed(gmail, user_id: int, last_history_id: "str | None",
     try:
         update_history_id(user_id, new_history_id, email_address, observed_at, connection_no)
     except Exception as exc:
+        # The messages are queued, but with no saved checkpoint a later push or renewal must find the same
+        # interval again: report the catch-up as not finished so the renewal is retried (duplicates are harmless).
         logger.error("failed to update last_history_id user_id=%s: %s", user_id, exc)
+        return False
 
     return True
 

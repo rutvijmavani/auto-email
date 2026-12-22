@@ -307,19 +307,23 @@ def _sent_before_application(app: dict, sent: "date | None") -> bool:
 
 
 def _message_time(date_header: "str | None", internal_date_ms: "str | int | None") -> "datetime | None":
-    """When the message was sent: its Date header, else Gmail's own receive time (internalDate, milliseconds
-    since the epoch) when the header is missing or unreadable. None when neither can be read."""
+    """When the message was sent: the earlier of its Date header and Gmail's own receive time (internalDate,
+    milliseconds since the epoch), whichever can be read. The earlier one, because the check this feeds
+    refuses a message that predates the application: a header dated in the future must not make an old
+    message look new. None when neither can be read."""
+    times = []
     try:
         sent = parsedate_to_datetime(date_header) if date_header else None
         if sent is not None:
             sent.date()   # a year or offset beyond what date can hold raises here, not later
-            return sent if sent.tzinfo else sent.replace(tzinfo=timezone.utc)
+            times.append(sent if sent.tzinfo else sent.replace(tzinfo=timezone.utc))
     except (TypeError, ValueError, OverflowError):
         pass
     try:
-        return datetime.fromtimestamp(int(internal_date_ms) / 1000, tz=timezone.utc)
+        times.append(datetime.fromtimestamp(int(internal_date_ms) / 1000, tz=timezone.utc))
     except (TypeError, ValueError, OverflowError, OSError):
-        return None
+        pass
+    return min(times) if times else None
 
 
 def _match_candidates(user_id: int, company: str, title: "str | None", email_from: str,
@@ -535,6 +539,11 @@ def _process_message(gmail, user_id: int, gmail_email: str, connection_no: int, 
     can decide whether to retry the whole notification batch.
     Does NOT raise on logical non-matches — those are written to unmatched_emails.
     """
+    # A message already applied (a retried batch, a recovery batch sent twice) needs no classifier calls;
+    # _update_application still claims it atomically against two workers racing.
+    if _already_applied(user_id, message_id):
+        logger.info("message_id=%s was applied before — skipped", message_id)
+        return
     # Fetch metadata only — no body, no quota cost for full messages yet
     meta = gmail.users().messages().get(
         userId="me",

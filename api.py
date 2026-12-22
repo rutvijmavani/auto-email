@@ -266,10 +266,13 @@ def email_push():
     except Exception as e:
         logger.error("email-push: binding lookup failed for %s: %s", email_address, e)
         return '', 500  # tell Pub/Sub to retry
-    notification = {"email": email_address, "history_id": history_id}
-    if binding:
-        notification["user_id"] = binding["user_id"]
-        notification["connection_no"] = binding["connection_no"]
+    if not binding:
+        # Nobody holds this address now. A push queued without a holder would run under whoever connects it
+        # next, which is what the binding exists to prevent; Gmail will push again for mail that arrives later.
+        logger.warning("email-push: no account holds %s — discarded", email_address)
+        return '', 200
+    notification = {"email": email_address, "history_id": history_id,
+                    "user_id": binding["user_id"], "connection_no": binding["connection_no"]}
     payload = json.dumps(notification)
     try:
         get_redis().lpush(REDIS_EMAIL_PUSH, payload)
