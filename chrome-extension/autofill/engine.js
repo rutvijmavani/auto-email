@@ -110,12 +110,12 @@
       const questions = fresh.filter((el) => !consents.includes(el));
       if (!questions.length) continue;
       F.mark.checking(questions);
-      let answers;
+      let answers = [];
+      // a box that takes today's date is not asked of the server (ids stay the box's place in `questions`)
+      const asked = questions.flatMap((el, i) => (F.todayPart(el) === null
+        ? [{ id: String(i), label: F.labelOf(el), sign: F.isSignature(el) }] : []));
       try {
-        ({ answers } = await F.ask('/fill', {
-          company: F.company(),
-          questions: questions.map((el, i) => ({ id: String(i), label: F.labelOf(el), sign: F.isSignature(el) })),
-        }));
+        if (asked.length) ({ answers } = await F.ask('/fill', { company: F.company(), questions: asked }));
       } catch (e) {
         F.log('fill', `the server did not answer ${questions.length} questions: ${F.safeText(e.message)}`, 'error');
         questions.forEach(F.mark.notFilled);   // nothing came: do not leave them looking as if still working
@@ -130,7 +130,8 @@
         if (el !== asked) F.mark.done(asked);   // the page redrew the box: the mark moves to the new one
         // only a box with its own id is surely the same one as before
         const left = el.id && draft.get(F.keyOf(el));
-        const answer = left ? { value: left.value, root: left.root, draft: true, how: 'from your draft, not submitted yet' }
+        const today = F.todayPart(el);
+        const answer = today !== null ? { value: today, root: '', how: "today's date" } : left ? { value: left.value, root: left.root, draft: true, how: 'from your draft, not submitted yet' }
           : byId.get(String(i));
         if (!answer?.value) unanswered.add(el.id);
         try {

@@ -1,8 +1,10 @@
 // One part of a Workday date (the month, day or year box). The page draws the number it really
 // holds beside the box, so that is what says whether the box took it.
 ((F) => {
-  const isDatePart = (el) => el.tagName === 'INPUT'
-    && /^dateSection(Month|Day|Year)-input$/.test(el.getAttribute('data-automation-id') || '');
+  // 'month', 'day' or 'year' for a date box, '' for any other box.
+  F.datePartOf = (el) => el.tagName === 'INPUT'
+    ? (el.getAttribute('data-automation-id') || '').match(/^dateSection(Month|Day|Year)-input$/)?.[1].toLowerCase() || '' : '';
+  const isDatePart = (el) => Boolean(F.datePartOf(el));
 
   const read = (el) => {
     const now = el.getAttribute('aria-valuenow') || el.value;

@@ -11,8 +11,8 @@
 
   // A date part is asked under "From" or "To", not "Month".
   const boxOf = (el) => {
-    const part = el.getAttribute('data-automation-id')?.match(/^dateSection(Month|Day|Year)-input$/)?.[1];
-    return part ? { el, label: F.legendOf(el), part: part.toLowerCase() } : { el, label: F.labelOf(el), part: '' };
+    const part = F.datePartOf(el);
+    return part ? { el, label: F.legendOf(el), part } : { el, label: F.labelOf(el), part: '' };
   };
 
   const blocks = () => {
