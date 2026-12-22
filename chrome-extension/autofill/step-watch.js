@@ -33,6 +33,14 @@
   // flush(): bring the draft up to date at the click. onSubmit / onNext / onOther: what to do about the verdict.
   F.watchSteps = ({ watching, inPanel, flush, onSubmit, onNext, onOther }) => {
     let run = null;   // the click being judged: { before, formSent }
+    let waiting = null;   // an unsure click that may still leave the page: { leave, timer }
+
+    const stopWaiting = () => {
+      if (!waiting) return;
+      window.removeEventListener('pagehide', waiting.leave);
+      clearTimeout(waiting.timer);
+      waiting = null;
+    };
 
     const finish = (verdict) => ({ submit: onSubmit, next: onNext }[verdict] || onOther)();
 
@@ -60,6 +68,7 @@
           }));
         } catch (_) { /* locked frame */ }
       };
+      stopWaiting();   // the newest click is the one the next page is judged against
       window.addEventListener('pagehide', leave);
       try {
         const after = await settled();
@@ -70,7 +79,8 @@
           state.before, after, verdict, sent, requests);
         // An unsure click may still be on its way out: a plain form post waits on the server, longer than
         // the quiet time, and the page leaves afterwards. Keep listening, so the next page can judge it.
-        if (verdict === 'unsure') setTimeout(() => window.removeEventListener('pagehide', leave), AUTOFILL_STEP_PENDING_MS);
+        // Lever's Submit only opens a human check; the form is sent after you solve it, minutes later.
+        if (verdict === 'unsure') waiting = { leave, timer: setTimeout(stopWaiting, AUTOFILL_STEP_UNSURE_WAIT_MS) };
         else window.removeEventListener('pagehide', leave);
         finish(verdict);
       } catch (e) {
