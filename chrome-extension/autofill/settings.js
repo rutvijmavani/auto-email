@@ -73,6 +73,7 @@ const AUTOFILL_STEP_POLL_MS = 250;          // how often the page is read while 
 const AUTOFILL_STEP_QUIET_MS = 1000;        // the page must stay unchanged this long
 const AUTOFILL_STEP_MAX_MS = 8000;          // judge anyway after this long
 const AUTOFILL_STEP_PENDING_MS = 60000;     // a click that left the page is judged on the next page within this
+const AUTOFILL_STEP_UNSURE_WAIT_MS = 900000; // an unsure click may still send the form after a human check (15 min)
 const AUTOFILL_STEP_MIN_VALUE_LEN = 4;      // shorter answers ("no", "NJ") say nothing about a request's body
 const AUTOFILL_STEP_MATCH_VALUES = 2;       // answers a request must carry to count as "the application was sent"
 // Workday says itself what a click did (seen in a real application): the last page's "Submit" sends
