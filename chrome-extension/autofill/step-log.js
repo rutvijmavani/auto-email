@@ -48,7 +48,8 @@
       }).catch(() => {});
       // The server's log says it too, so "why was nothing saved" can be read there. No answers go.
       F.ask('/step', { host: row.host, verdict: entry.verdict, via: entry.via, sent: !!entry.sent,
-        formSent: !!entry.formSent, afterReload: !!entry.afterReload }).catch(() => {});
+        formSent: !!entry.formSent, afterReload: !!entry.afterReload,
+        click: { text: entry.click?.text || '', id: entry.click?.id || '' } }).catch(() => {});
       return writing;
     },
     load: async () => (await chrome.storage.local.get(AUTOFILL_CLICK_LOG_KEY))[AUTOFILL_CLICK_LOG_KEY] || [],
