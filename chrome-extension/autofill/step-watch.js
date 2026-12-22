@@ -114,7 +114,13 @@
         pending = JSON.parse(sessionStorage.getItem(PENDING_KEY) || 'null');
         sessionStorage.removeItem(PENDING_KEY);
       } catch (_) { return; }
-      if (!pending || Date.now() - pending.at > AUTOFILL_STEP_PENDING_MS || !watching()) return;
+      if (!pending) return;
+      // a click that left the page and was not judged: say why, so a missing submit is never a mystery
+      const age = Date.now() - pending.at;
+      if (age > AUTOFILL_STEP_PENDING_MS || !watching()) {
+        F.log('step', `a click on the page before this one was not judged: ${age > AUTOFILL_STEP_PENDING_MS ? `${Math.round(age / 1000)} s passed` : 'this page is not followed'}`, 'warn');
+        return;
+      }
       const before = unpack(pending.before);
       const after = await settled();
       const requests = pending.requests || [];
@@ -122,7 +128,7 @@
       logIt({ via: pending.via, click: pending.click, formSent: false, waitedMs: Date.now() - pending.at, afterReload: true },
         before, after, verdict, pending.sent, requests);
       finish(verdict);
-    })().catch(() => {});
+    })().catch((e) => F.log('step', `judging the click on the page before this one failed: ${F.safeText(e.message)}`, 'error'));
 
     return { busy: () => run !== null };
   };
