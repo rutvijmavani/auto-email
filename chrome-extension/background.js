@@ -63,13 +63,15 @@ chrome.action.onClicked.addListener(async (tab) => {
 // config.js is already there on job-board pages; loading it twice is an error.
 async function _injectContent(tabId) {
   await chrome.scripting.insertCSS({ target: { tabId }, files: ['overlay.css'] });
+  // content.js needs both: the settings (config.js) and the sign-in code (account.js)
   const [{ result: loaded }] = await chrome.scripting.executeScript({
     target: { tabId },
-    func: () => typeof API_BASE !== 'undefined',
+    func: () => ({ config: typeof API_BASE !== 'undefined', account: typeof Account !== 'undefined' }),
   });
+  const missing = [!loaded.config && 'config.js', !loaded.account && 'account.js'].filter(Boolean);
   await chrome.scripting.executeScript({
     target: { tabId },
-    files: loaded ? ['content.js'] : ['config.js', 'content.js'],
+    files: [...missing, 'content.js'],
   });
 }
 
