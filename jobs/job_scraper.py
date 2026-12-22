@@ -10,6 +10,7 @@ For Playwright (handles JS-heavy sites like Workday):
     playwright install chromium
 """
 
+import asyncio
 import re
 import json
 import time
@@ -405,14 +406,15 @@ class PlaywrightScraper:
     _DROPPED_RESPONSE_HEADERS = {"content-encoding", "content-length", "transfer-encoding", "connection"}
 
     @staticmethod
-    def _fetch_through_safe_session(route, session):
+    async def _fetch_through_safe_session(route, session):
         """Every network request the browser makes is sent by the checked session, not by Chromium: the
         session resolves the host once, refuses private addresses and connects to that same address, so
         the check and the connection cannot disagree. Redirects are handed back to the browser, which
-        asks again (and is checked again). Pages that are not network requests (data:, blob:, about:) carry on."""
+        asks again (and is checked again). Pages that are not network requests (data:, blob:, about:) carry on.
+        The blocking fetch runs in a worker thread, so one slow resource does not hold up the others."""
         request = route.request
         if not request.url.lower().startswith(("http:", "https:")):
-            route.continue_()
+            await route.continue_()
             return
         try:
             headers = {k: v for k, v in request.headers.items()
@@ -420,14 +422,15 @@ class PlaywrightScraper:
             # Read with a byte limit and a wall-clock deadline: a page cannot make us hold an unbounded body in
             # memory, nor wait on a server that sends slowly for ever. The bytes stay bytes (images, scripts and
             # fonts are passed on unchanged, never decoded to text).
-            status, response_headers, body = fetch_bytes_within(
+            status, response_headers, body = await asyncio.to_thread(
+                fetch_bytes_within,
                 session, JOB_SCRAPER_REQUEST_DEADLINE_S, request.method, request.url, headers=headers,
                 data=request.post_data_buffer, allow_redirects=False, timeout=30)
         except Exception as e:
             logger.warning("Blocked or failed browser request %s: %s", request.url, e)
-            route.abort()
+            await route.abort()
             return
-        route.fulfill(
+        await route.fulfill(
             status=status,
             headers={k: v for k, v in response_headers.items()
                      if k.lower() not in PlaywrightScraper._DROPPED_RESPONSE_HEADERS},
@@ -435,17 +438,23 @@ class PlaywrightScraper:
         )
 
     @staticmethod
-    def fetch_html(url: str, wait_selector: str = "body", timeout: int = 30000) -> str:
-        try:
-            from playwright.sync_api import sync_playwright
-        except ImportError:
-            raise ImportError(
-                "Playwright not installed. Run: pip install playwright && playwright install chromium"
-            )
+    async def _close_web_socket(ws):
+        await ws.close()
 
-        with sync_playwright() as p:
-            browser = p.chromium.launch(headless=True)
-            context = browser.new_context(
+    @staticmethod
+    async def _fetch_html_async(url: str, wait_selector: str, timeout: int) -> str:
+        from playwright.async_api import async_playwright
+
+        async def wait_for(selector, ms, required=False):
+            try:
+                await page.wait_for_selector(selector, timeout=ms)
+            except Exception:
+                if required:
+                    raise
+
+        async with async_playwright() as p:
+            browser = await p.chromium.launch(headless=True)
+            context = await browser.new_context(
                 user_agent=(
                     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
                     "AppleWebKit/537.36 (KHTML, like Gecko) "
@@ -455,40 +464,35 @@ class PlaywrightScraper:
             session = make_safe_session()   # its own, so no cookie outlives this browser context
             # A page's WebSocket would connect from the browser itself, outside the checked session: mock
             # every one and never connect it to a server, so nothing leaves the browser that way.
-            context.route_web_socket("**/*", lambda ws: ws.close())
-            context.route("**/*", lambda route: PlaywrightScraper._fetch_through_safe_session(route, session))   # first page, redirects and subresources
-            page = context.new_page()
-            page.goto(url, wait_until="networkidle", timeout=timeout)
+            await context.route_web_socket("**/*", PlaywrightScraper._close_web_socket)
+            await context.route("**/*", lambda route: PlaywrightScraper._fetch_through_safe_session(route, session))   # first page, redirects and subresources
+            page = await context.new_page()
+            await page.goto(url, wait_until="networkidle", timeout=timeout)
 
             # Extra waits for known slow portals
             portal = detect_portal(url)
             if portal == "workday":
-                try:
-                    page.wait_for_selector(
-                        "[data-automation-id='jobPostingDescription']",
-                        timeout=15000
-                    )
-                except Exception:
-                    pass
+                await wait_for("[data-automation-id='jobPostingDescription']", 15000)
             elif portal == "lever":
-                try:
-                    page.wait_for_selector(".posting-description", timeout=10000)
-                except Exception:
-                    pass
+                await wait_for(".posting-description", 10000)
             elif portal == "ashby":
-                try:
-                    page.wait_for_selector(
-                        ".ashby-job-posting-description, [class*='description'], main section",
-                        timeout=10000
-                    )
-                except Exception:
-                    pass
+                await wait_for(".ashby-job-posting-description, [class*='description'], main section", 10000)
             else:
-                page.wait_for_selector(wait_selector, timeout=timeout)
+                await wait_for(wait_selector, timeout, required=True)
 
-            html = page.content()
-            browser.close()
+            html = await page.content()
+            await browser.close()
             return html
+
+    @staticmethod
+    def fetch_html(url: str, wait_selector: str = "body", timeout: int = 30000) -> str:
+        try:
+            import playwright.async_api  # noqa: F401
+        except ImportError:
+            raise ImportError(
+                "Playwright not installed. Run: pip install playwright && playwright install chromium"
+            )
+        return asyncio.run(PlaywrightScraper._fetch_html_async(url, wait_selector, timeout))
 
 
 # ─────────────────────────────────────────────
