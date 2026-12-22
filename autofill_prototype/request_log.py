@@ -48,8 +48,10 @@ def arrived(path, body):
     elif path == "/unknown":
         what = "%s: %s" % (_cut(body.get("host")), _cut(body.get("what")))
     elif path == "/step":
-        what = "%s: a click was judged %r (via %s, answers seen going out: %s, page reloaded: %s)" % (
-            _cut(body.get("host")), body.get("verdict"), body.get("via"), body.get("sent"), body.get("afterReload"))
+        click = body.get("click") or {}
+        what = "%s: a click on %r (id %r) was judged %r (via %s, answers seen going out: %s, page reloaded: %s)" % (
+            _cut(body.get("host")), _cut(click.get("text")), _cut(click.get("id")), body.get("verdict"),
+            body.get("via"), body.get("sent"), body.get("afterReload"))
     else:
         what = ""
     logger.info("-> %s company=%r %s", path, company, what)
