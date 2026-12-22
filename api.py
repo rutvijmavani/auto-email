@@ -28,7 +28,7 @@ from autofill_decision import service as decision_log
 from autofill_fill_log import service as fill_log
 from db.applications import add_application
 from db.connection import get_conn
-from db.gmail_tokens import upsert_token, update_watch
+from db.gmail_tokens import get_binding_by_email, upsert_token, update_watch
 from workers.redis_client import get_redis
 
 _GMAIL_SCOPES       = ["https://www.googleapis.com/auth/gmail.readonly"]
@@ -259,7 +259,18 @@ def email_push():
         logger.warning("email-push: failed to decode message: %s", e)
         return '', 204
 
-    payload = json.dumps({"email": email_address, "history_id": history_id})
+    # Name the account and connection that hold the address now: if the address moves to another account
+    # before the worker reads this, the worker discards it instead of running it under the new holder.
+    try:
+        binding = get_binding_by_email(email_address)
+    except Exception as e:
+        logger.error("email-push: binding lookup failed for %s: %s", email_address, e)
+        return '', 500  # tell Pub/Sub to retry
+    notification = {"email": email_address, "history_id": history_id}
+    if binding:
+        notification["user_id"] = binding["user_id"]
+        notification["connection_no"] = binding["connection_no"]
+    payload = json.dumps(notification)
     try:
         get_redis().lpush(REDIS_EMAIL_PUSH, payload)
     except Exception as e:

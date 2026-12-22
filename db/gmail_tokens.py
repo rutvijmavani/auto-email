@@ -118,6 +118,16 @@ def mailbox_is_bound(user_id: int, gmail_email: str, connection_no: int) -> bool
         """, (user_id, gmail_email, connection_no)).fetchone() is not None
 
 
+def get_binding_by_email(gmail_email: str) -> "dict | None":
+    """Who holds this mailbox right now: {"user_id", "connection_no"}, or None when nobody does.
+    Stamped on a notification when it is queued, so it is later delivered only to the connection it was for."""
+    with get_conn() as conn:
+        row = conn.execute("""
+            SELECT user_id, connection_no FROM gmail_tokens WHERE gmail_email = %s
+        """, (gmail_email,)).fetchone()
+    return dict(row) if row else None
+
+
 def get_token(user_id: int) -> "dict | None":
     """
     Return the token row for a user with refresh_token decrypted.

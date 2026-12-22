@@ -309,7 +309,7 @@ def _sent_before_application(app: dict, sent: "date | None") -> bool:
 def _message_date(date_header: "str | None") -> "date | None":
     try:
         return parsedate_to_datetime(date_header).date() if date_header else None
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):   # OverflowError: a year or offset beyond what date can hold
         return None
 
 

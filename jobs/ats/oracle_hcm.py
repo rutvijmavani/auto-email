@@ -15,7 +15,7 @@ import requests
 
 from config import ORACLE_HCM_MAX_PAGES
 from jobs.ats.base import fetch_json
-from jobs.utils import clean_html
+from jobs.utils import CLEAN_HTML_MAX_LENGTH, clean_html
 from logger import get_logger
 
 logger = get_logger(__name__)
@@ -395,12 +395,14 @@ def _field_text(value):
     """One description field as plain text. Three shapes arrive:
     real HTML: clean_html reads it, decoding entities in the text only (a literal "&lt;String&gt;" shows as <String>);
     markup sent escaped ("&lt;p&gt;...&lt;/p&gt;", no "<" and an escaped tag somewhere in it): decoded once, then read as HTML;
-    plain text: read as is, then its escaped literals are decoded for display."""
+    plain text: its escaped literals are decoded for display (never read as HTML), then the whole text is
+    normalized and stripped, and only then cut to the length limit, so the cut cannot leave half an entity."""
     if "<" in value:
         return clean_html(value)
     if _ESCAPED_MARKUP.search(value):
         return clean_html(html.unescape(value))
-    return html.unescape(clean_html(value)).strip()   # a field that is only "&nbsp;" decodes to blank: leave it out
+    decoded = re.sub(r"\n{3,}", "\n\n", html.unescape(value)).strip()   # a field that is only "&nbsp;" decodes to blank: left out
+    return decoded[:CLEAN_HTML_MAX_LENGTH]
 
 
 def fetch_job_detail(job):
