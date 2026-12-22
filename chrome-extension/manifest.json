@@ -3,7 +3,7 @@
   "name": "Job Pipeline Capture",
   "version": "1.0",
   "description": "Save job postings directly to your recruiter pipeline.",
-  "permissions": ["activeTab", "scripting", "storage", "identity", "alarms", "tabs", "contextMenus", "cookies"],
+  "permissions": ["activeTab", "scripting", "storage", "identity", "alarms", "tabs", "contextMenus", "cookies", "webRequest"],
   "host_permissions": [
     "http://localhost:5001/*",
     "http://localhost:8501/*",

@@ -88,10 +88,10 @@
       button('Read choices', () => { attempted.clear(); readChoices(); }),
       button('Copy all reports', copyReports),
       button('Clear', async () => {
-        await chrome.storage.local.remove(STORE_KEY);
+        await chrome.storage.local.remove([STORE_KEY, AUTOFILL_REQUEST_LOG_KEY]);
         await F.stepLog.clear();
         storedCount = 0;
-        status = 'Stored reports and click log cleared.';
+        status = 'Stored reports, click log and request log cleared.';
         render();
       }),
       button('Close', () => { dismissed = true; render(); }),
@@ -121,12 +121,14 @@
   };
 
   async function copyReports() {
-    // pages: what each application page held; clicks: what each Next / Submit click did (never your answers)
+    // pages: what each application page held; clicks: what each Next / Submit click did (never your answers);
+    // requests: what the browser sent meanwhile (names and addresses only), matched to clicks by time
     const reports = await loadReports();
     const clicks = await F.stepLog.load();
+    const requests = (await chrome.storage.local.get(AUTOFILL_REQUEST_LOG_KEY))[AUTOFILL_REQUEST_LOG_KEY] || [];
     try {
-      await navigator.clipboard.writeText(JSON.stringify({ pages: reports, clicks }, null, 2));
-      status = `Copied ${reports.length} page report(s) and ${clicks.length} click(s). Read before sharing.`;
+      await navigator.clipboard.writeText(JSON.stringify({ pages: reports, clicks, requests }, null, 2));
+      status = `Copied ${reports.length} page report(s), ${clicks.length} click(s) and ${requests.length} request(s). Read before sharing.`;
     } catch (e) {
       status = 'Copy failed: click on the page, then try again.';
     }
