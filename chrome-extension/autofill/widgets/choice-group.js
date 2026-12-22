@@ -11,8 +11,11 @@
     if (!el.matches?.(AUTOFILL_CHOICE_GROUPS) || el.querySelector(AUTOFILL_CHOICE_GROUPS)) return false;
     const boxes = boxesIn(el);
     const radioNames = new Set(boxes.filter((b) => b.type === 'radio').map((b) => b.name));
-    return boxes.length >= 2 && radioNames.size <= 1
-      && el.querySelectorAll('select, textarea, input:not([type="hidden"])').length === boxes.length;
+    // a text box next to an option's own box ("Custom: ____") belongs to that option, not to another question
+    const ownItem = (o) => { const item = o.closest('label, li'); return item && el.contains(item) && item.querySelector(BOXES); };
+    const others = [...el.querySelectorAll('select, textarea, input:not([type="hidden"])')]
+      .filter((o) => !boxes.includes(o) && !ownItem(o));
+    return boxes.length >= 2 && radioNames.size <= 1 && !others.length;
   };
   F.inChoiceGroup = (box) => {
     const holder = box.closest(AUTOFILL_CHOICE_GROUPS);

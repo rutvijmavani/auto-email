@@ -116,8 +116,16 @@ window.JcoFill = window.JcoFill || { widgets: [], platforms: [] };
   ));
 
   // The phone box reformats what is typed, so numbers are compared by their digits.
-  F.same = (el, shown, wanted) => (el.type === 'tel'
-    ? shown.replace(/\D/g, '') === wanted.replace(/\D/g, '') : F.norm(shown).startsWith(F.norm(wanted)));
+  // A page may show a saved number or address in another form ("5513589330" for "(551) 358-9330",
+  // "http://linkedin.com/in/x" for "https://www.linkedin.com/in/x"): the same one, so nothing is left unfilled over it.
+  const PHONE_TEXT = /^[+\d\s().-]{7,}$/;
+  const bareAddress = (text) => text.trim().toLowerCase().replace(/^https?:\/\/(www\.)?/, '').replace(/\/+$/, '');
+  F.same = (el, shown, wanted) => {
+    if (el.type === 'tel' || (PHONE_TEXT.test(shown) && PHONE_TEXT.test(wanted))) {
+      return shown.replace(/\D/g, '') === wanted.replace(/\D/g, '');
+    }
+    return F.norm(shown).startsWith(F.norm(wanted)) || bareAddress(shown) === bareAddress(wanted);
+  };
 
   // The first part of a choice written as "Boston, Suffolk, MA" or "02108, Boston": what a box keeps after a pick.
   F.leadOf = (text) => F.norm(String(text).split(',')[0]);

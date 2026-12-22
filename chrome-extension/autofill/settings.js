@@ -59,7 +59,7 @@ const AUTOFILL_NOT_LISTED_WORDS = /^(other\b|unknown\b|((my )?(school|university
 // What an open list says when it has finished and found nothing.
 const AUTOFILL_NO_RESULT_WORDS = /no (items|options|results|matches)|not found/i;
 // How a pick that is not the stored text was made (autofill_prototype/choose.py).
-const AUTOFILL_METHOD_NAMES = { lookup: 'state/country lookup', nli: 'NLI' };
+const AUTOFILL_METHOD_NAMES = { lookup: 'state/country lookup', home: 'your saved state', nli: 'NLI' };
 // General filler (any site): how the application form and its questions are recognised.
 const AUTOFILL_RESUME_WORDS = /r[eé]sum[eé]|curriculum vitae|(?<![a-z])cv(?![a-z])/i;
 const AUTOFILL_COVER_WORDS = /cover.?letter/i;
@@ -226,7 +226,7 @@ const AUTOFILL_LEVER_CALLS = {
   done: /\/thanks\/?(\?|$)/i,
 };
 // Radio buttons or tick boxes that answer one question, and the boxes that hold them.
-const AUTOFILL_CHOICE_GROUPS = 'fieldset, [role="radiogroup"], [role="group"], [data-qa="multiple-choice"]';
+const AUTOFILL_CHOICE_GROUPS = 'fieldset, [role="radiogroup"], [role="group"], [data-qa="multiple-choice"], [data-qa="checkboxes"], [data-qa="candidatePronounsCheckboxes"]';
 const AUTOFILL_MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august',
   'september', 'october', 'november', 'december'];
 // What a dropdown drawn as a button shows while nothing is picked. Stricter than the words above:
