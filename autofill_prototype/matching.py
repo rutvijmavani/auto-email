@@ -158,7 +158,8 @@ class Matcher:
     def pick(self, company, body):
         """Which of the list's choices means the stored answer."""
         option, method = choose(generic(body.get("label"), company), clean(body.get("value")),
-                                body.get("root") or "", body.get("options") or [], self.implies)
+                                body.get("root") or "", body.get("options") or [], self.implies,
+                                self.store.value("state"))
         return {"option": option, "method": method}
 
     def save(self, company, answers):
