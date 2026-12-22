@@ -10,6 +10,7 @@ from functools import lru_cache
 NLI_THRESHOLD = float(os.environ.get("AUTOFILL_NLI_THRESHOLD", "0.5"))
 # the model compares one choice at a time, so a longer list would slow the fill
 NLI_MAX_CHOICES = int(os.environ.get("AUTOFILL_NLI_MAX_CHOICES", "20"))
+LOCATION_ROOTS = {"city", "location"}
 COUNTRY_ALIASES = {"usa": "US", "united states of america": "US", "uk": "GB"}
 KIND_WORDS = {"state": re.compile(r"\bstate\b", re.I), "country": re.compile(r"\bcountry\b", re.I)}
 
@@ -40,12 +41,30 @@ def place(text, kind):
     return codes.pop() if len(codes) == 1 else None
 
 
-def choose(question, value, root, options, nli):
+def in_home_state(value, options, home_state):
+    """The one place of a list of "City, ST, Country" results that is the saved city in the saved state.
+    A search box answers "Boston" with Boston in several states and countries; the saved state tells which.
+    The state written in the answer itself ("Boston, MA") wins over the profile's."""
+    city, *rest = [part.strip() for part in (value or "").split(",")]
+    wanted = place(", ".join(rest).replace(",", " - "), "state") if rest else None
+    wanted = wanted or place(home_state, "state")
+    if not city or not wanted:
+        return None
+    found = [o for o in options if key(o.split(",")[0]) == key(city)
+             and wanted in {place(part, "state") for part in o.split(",")[1:]}]
+    return found[0] if len(found) == 1 else None
+
+
+def choose(question, value, root, options, nli, home_state=""):
     """(choice, method), or (None, "") to leave it blank.
 
     nli: list of (premise, hypothesis) -> how sure each premise implies its hypothesis (0 to 1).
+    home_state: the profile's state, to tell apart places of the same name.
     """
     options = list(dict.fromkeys(o for o in options if o))
+    near = in_home_state(value, options, home_state) if root in LOCATION_ROOTS else None
+    if near:
+        return near, "home"
     for kind, words in KIND_WORDS.items():
         code = place(value, kind) if root == kind or words.search(question) else None
         if code:  # a state or country: the lookup's word is final, the model is not asked
