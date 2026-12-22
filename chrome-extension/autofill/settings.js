@@ -118,6 +118,11 @@ const AUTOFILL_DATE_PART = /^(?:(.*?)\s*)?(month|day|year)$/i;
 const AUTOFILL_DATE_NAMES = { start: /start|from/i, end: /end|to\b|graduat/i };
 const AUTOFILL_CLICK_LOG_KEY ='autofillClicks';   // extension storage: what each judged click looked like
 const AUTOFILL_MAX_CLICKS = 200;            // clicks kept in that log
+const AUTOFILL_REQUEST_LOG_KEY = 'autofillRequests';   // extension storage: what the browser sent (request-log.js)
+const AUTOFILL_MAX_REQUESTS = 1500;         // requests kept in that log
+const AUTOFILL_REQUEST_SKIP_TYPES = ['image', 'font', 'stylesheet', 'media'];   // never the application itself
+const AUTOFILL_REQUEST_FIELDS_MAX = 80;     // names of posted form fields kept per request
+const AUTOFILL_REQUEST_FLUSH_MS = 500;      // finished requests are written to storage in batches this far apart
 const AUTOFILL_LOG_TEXT_MAX = 60;           // characters of a button's text / attribute kept in the log
 const AUTOFILL_LOG_ATTRS_MAX = 8;           // data-* attributes of a button kept in the log
 const AUTOFILL_ID_MIN_LEN = 6;              // shortest number / code taken as a possible application id
@@ -226,6 +231,8 @@ const AUTOFILL_GREENHOUSE_NUMBERED = /-\d+(_\d+)?$/;
 // Ashby: a question's wrapper and its title. Some boxes (Location) are not tied to the title.
 const AUTOFILL_ASHBY_ENTRY = '.ashby-application-form-field-entry';
 const AUTOFILL_ASHBY_TITLE = '.ashby-application-form-question-title';
+const AUTOFILL_ASHBY_REQUIRED = '[class*="_required_"]';   // the title of a required question carries this class (its box is not marked)
+const AUTOFILL_ASHBY_GROUP = 'fieldset';                      // a checkbox group is its own entry: the title sits inside it
 // Lever: a question's wrapper and its title (the page's own <label> also holds the pop-up list of the
 // location box). The location box searches as you type: the answer is the result picked, which also
 // sets the hidden box that is sent with the application.

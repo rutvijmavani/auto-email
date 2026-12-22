@@ -90,7 +90,7 @@
   };
 
   F.isRequired = (el) => el.required || el.getAttribute('aria-required') === 'true'
-    || /[*✱]|\(\s*required\s*\)/i.test(rawLabel(el));
+    || /[*✱]|\(\s*required\s*\)/i.test(rawLabel(el)) || F.platforms.some((p) => p.required?.(el));
   F.legendOf = (el) => F.clean(el.closest('fieldset')?.querySelector('legend')?.textContent);
   F.isConsent = (el) => F.isRequired(el) && AUTOFILL_CONSENT_WORDS.test(`${F.legendOf(el)} ${F.labelOf(el)}`);
   F.isSignature = (el) => el.tagName === 'INPUT' && el.type === 'text' && F.widgetOf(el).name === 'text'

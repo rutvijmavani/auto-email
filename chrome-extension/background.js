@@ -2,7 +2,8 @@
 
 // Job capture lives here; autofill has its own files in autofill/.
 importScripts('config.js', 'account_cookie.js', 'account.js', 'autofill/settings.js', 'autofill/fill-count.js',
-  'autofill/background.js', 'autofill/fill-store.js', 'autofill/fill-send.js');
+  'autofill/background.js', 'autofill/fill-store.js', 'autofill/fill-send.js', 'autofill/followed-hosts.js',
+  'autofill/request-log.js');
 
 // ── Gist-based API URL discovery ───────────────────────────────────────────
 
