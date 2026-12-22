@@ -54,7 +54,9 @@ with st.form("profile"):
             if value or key in profile:
                 changes[key] = value
     for key, title, columns in LISTS:
-        changes[key] = _list_editor(key, title, columns)
+        rows = _list_editor(key, title, columns)
+        if rows or key in profile:   # an untouched empty list adds no key, yet an existing one can be cleared
+            changes[key] = rows
 
     questions = [k for k in profile if service.is_question_key(k)]
     if questions:

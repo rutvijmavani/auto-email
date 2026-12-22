@@ -316,7 +316,8 @@ def _message_time(date_header: "str | None", internal_date_ms: "str | int | None
         sent = parsedate_to_datetime(date_header) if date_header else None
         if sent is not None:
             sent.date()   # a year or offset beyond what date can hold raises here, not later
-            times.append(sent if sent.tzinfo else sent.replace(tzinfo=timezone.utc))
+            # In UTC, the same calendar the Gmail time is read in: a header's local date can differ from it
+            times.append((sent if sent.tzinfo else sent.replace(tzinfo=timezone.utc)).astimezone(timezone.utc))
     except (TypeError, ValueError, OverflowError):
         pass
     try:

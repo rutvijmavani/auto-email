@@ -100,7 +100,7 @@ class TestPage(ProfileCase):
         at = self.page(self.bob)
         [b for b in at.button if b.label == "Save profile"][0].click()
         at.run()
-        self.assertEqual([k for k, v in service.read(self.bob_id).items() if v not in ("", [])], [])
+        self.assertEqual(list(service.read(self.bob_id)), [])
 
     def test_a_signed_out_visitor_does_not_see_the_profile(self):
         at = self.page({"token": "not-a-real-token"})

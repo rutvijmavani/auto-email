@@ -6,12 +6,12 @@
   const SELECTOR = [
     'input', 'select', 'textarea', '[contenteditable]:not([contenteditable="false"])',
     '[role="combobox"]', '[role="listbox"]', '[role="textbox"]', '[role="spinbutton"]',
-    '[role="radio"]', '[role="checkbox"]', 'button[aria-haspopup]', '[role="button"][aria-haspopup]',
+    '[role="radio"]', '[role="checkbox"]', '[role="switch"]', '[role="slider"]', 'button[aria-haspopup]', '[role="button"][aria-haspopup]',
   ].join(',');
   const SKIP_TYPES = new Set(['hidden', 'submit', 'button', 'reset', 'image', 'password']);
   // ARIA roles of form controls: on anything but a native <input> the role says what the control is, even
   // when the element also carries a plain type (<button type="button" role="checkbox">).
-  const CONTROL_ROLES = new Set(['combobox', 'listbox', 'textbox', 'spinbutton', 'radio', 'checkbox']);
+  const CONTROL_ROLES = new Set(['combobox', 'listbox', 'textbox', 'spinbutton', 'radio', 'checkbox', 'switch', 'slider']);
 
   const clean = (s) => (s || '').replace(/\s+/g, ' ').trim().slice(0, 200);
 
@@ -35,11 +35,11 @@
       ['aria-labelledby', byIds(root, el.getAttribute('aria-labelledby'))],
       // A dropdown button's aria-label can carry the chosen value, so it is not a label; a button that is a
       // checkbox or radio has a fixed one.
-      ['aria-label', el.tagName === 'BUTTON' && !['radio', 'checkbox'].includes(el.getAttribute('role'))
+      ['aria-label', el.tagName === 'BUTTON' && !['radio', 'checkbox', 'switch'].includes(el.getAttribute('role'))
         ? '' : clean(el.getAttribute('aria-label'))],
       // Fixed text inside a custom radio/checkbox is its own label (before legend/wrapper, which name the
       // whole group); never for editable controls, whose text is the answer.
-      ['content', ['radio', 'checkbox'].includes(el.getAttribute('role')) && el.tagName !== 'INPUT' ? textOf(el) : ''],
+      ['content', ['radio', 'checkbox', 'switch'].includes(el.getAttribute('role')) && el.tagName !== 'INPUT' ? textOf(el) : ''],
       ['legend', textOf(el.closest('fieldset') && el.closest('fieldset').querySelector('legend'))],
       ['wrapper', textOf(el.closest('[data-automation-id^="formField"]')?.querySelector('label,legend'))],
       ['placeholder', clean(el.getAttribute('placeholder'))],
