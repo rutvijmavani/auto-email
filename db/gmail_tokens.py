@@ -36,16 +36,17 @@ def _decrypt(ciphertext: str) -> str:
     return _get_fernet().decrypt(ciphertext.encode()).decode()
 
 
-def upsert_token(user_id: int, gmail_email: str, refresh_token: str) -> None:
-    """Store (or replace) the OAuth refresh token for a user.
+def upsert_token(user_id: int, gmail_email: str, refresh_token: str, watch_id: str, watch_expires_at: str) -> None:
+    """Store (or replace) the OAuth refresh token for a user, together with the Gmail watch just set up for it:
+    one statement, so a connection never exists without its watch (nor a watch without its connection).
     The history cursor belongs to one mailbox: re-authorizing the same mailbox keeps it, connecting a
     different one clears it (and its timestamp), so the new mailbox starts its own instead of being
     compared with the old mailbox's numbers. (In an UPDATE, gmail_tokens.gmail_email is the old value.)"""
     token_enc = _encrypt(refresh_token)
     with get_conn() as conn:
         conn.execute("""
-            INSERT INTO gmail_tokens (user_id, gmail_email, refresh_token_enc, updated_at)
-            VALUES (%s, %s, %s, NOW())
+            INSERT INTO gmail_tokens (user_id, gmail_email, refresh_token_enc, watch_id, watch_expires_at, updated_at)
+            VALUES (%s, %s, %s, %s, %s, NOW())
             ON CONFLICT (user_id) DO UPDATE
                 SET last_history_id    = CASE WHEN lower(gmail_tokens.gmail_email) = lower(EXCLUDED.gmail_email)
                                               THEN gmail_tokens.last_history_id END,
@@ -55,8 +56,10 @@ def upsert_token(user_id: int, gmail_email: str, refresh_token: str) -> None:
                                               THEN gmail_tokens.connection_no ELSE gmail_tokens.connection_no + 1 END,
                     gmail_email        = EXCLUDED.gmail_email,
                     refresh_token_enc  = EXCLUDED.refresh_token_enc,
+                    watch_id           = EXCLUDED.watch_id,
+                    watch_expires_at   = EXCLUDED.watch_expires_at,
                     updated_at         = NOW()
-        """, (user_id, gmail_email, token_enc))
+        """, (user_id, gmail_email, token_enc, watch_id, watch_expires_at))
     logger.info("upserted gmail token for user_id=%s email=%s", user_id, gmail_email)
 
 

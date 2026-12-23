@@ -1100,6 +1100,8 @@ FIND_EMAIL_PAGE_WORDS     = [w.strip() for w in os.getenv(
     "FIND_EMAIL_PAGE_WORDS", "contact,about,team,career,job,people,company,leadership").split(",") if w.strip()]
 FIND_EMAIL_MAX_PAGES      = int(os.getenv("FIND_EMAIL_MAX_PAGES", "15"))     # pages read per company
 FIND_EMAIL_TIMEOUT_S      = int(os.getenv("FIND_EMAIL_TIMEOUT_S", "10"))
+FIND_EMAIL_MAX_BYTES      = int(os.getenv("FIND_EMAIL_MAX_BYTES", str(2 * 1024 * 1024)))  # bytes read per page or robots.txt
+FIND_EMAIL_MAX_REDIRECTS  = int(os.getenv("FIND_EMAIL_MAX_REDIRECTS", "5"))  # hops followed for one address, each checked against robots.txt
 FIND_EMAIL_CONTEXT_LEVELS = int(os.getenv("FIND_EMAIL_CONTEXT_LEVELS", "4")) # how far up the page a name may sit from its address
 FIND_EMAIL_CONTEXT_CHARS  = int(os.getenv("FIND_EMAIL_CONTEXT_CHARS", "300"))
 FIND_EMAIL_USER_AGENT     = os.getenv("FIND_EMAIL_USER_AGENT", "Mozilla/5.0 (compatible; recruiter-pipeline-email-finder)")

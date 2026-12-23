@@ -493,6 +493,10 @@ api.py fetches GIST_CONFIG_URL → reads current api_base
     ↓
 redirect_uri = 'https://mail-oauth-redirect.rutvijmavani.workers.dev/oauth/callback'
 (stored in nonce alongside user_id)
+Callback order (2026-12-23): the nonce also names the sign-in that started it and is refused if that sign-in
+has ended (sign-out, password reset); then the Gmail watch is set up with the new credentials; only then the token
+and the watch are stored in one write (`upsert_token`). A failed watch changes nothing, so the user keeps the
+connection they had.
     ↓
 Google consent screen → redirects to Worker URL
     ↓

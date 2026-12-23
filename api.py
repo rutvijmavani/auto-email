@@ -23,12 +23,12 @@ from config import (
     REDIS_EMAIL_PUSH,
 )
 from auth.flask_guard import bearer_token, require_role
-from auth.service import AuthError, sign_in, sign_out, sign_up
+from auth.service import AuthError, session_key, session_user_id, sign_in, sign_out, sign_up
 from autofill_decision import service as decision_log
 from autofill_fill_log import service as fill_log
 from db.applications import add_application
 from db.connection import get_conn
-from db.gmail_tokens import get_binding_by_email, upsert_token, update_watch
+from db.gmail_tokens import get_binding_by_email, upsert_token
 from workers.redis_client import get_redis
 
 _GMAIL_SCOPES       = ["https://www.googleapis.com/auth/gmail.readonly"]
@@ -334,7 +334,8 @@ def oauth_start():
     The account to link is the signed-in one (g.user), never a user_id the request names:
     Google consent authorizes a mailbox, not the Pipeline account it is attached to.
     The OAuth state param carries a one-time server-generated nonce (not user_id
-    directly) so user_id is never exposed in the redirect URI.
+    directly) so user_id is never exposed in the redirect URI. The nonce also remembers which sign-in
+    started it: if that sign-in ends before Google calls back (sign-out, password reset), the callback refuses.
     """
     user_id = g.user['id']
 
@@ -343,7 +344,7 @@ def oauth_start():
     try:
         get_redis().set(
             f"oauth:nonce:{nonce}",
-            json.dumps({"user_id": user_id, "redirect_uri": redirect_uri}),
+            json.dumps({"user_id": user_id, "redirect_uri": redirect_uri, "session": session_key(bearer_token())}),
             ex=_OAUTH_NONCE_TTL,
         )
     except Exception as e:
@@ -396,9 +397,14 @@ def oauth_callback():
         data = json.loads(raw)
         user_id      = int(data["user_id"])
         redirect_uri = data.get("redirect_uri") or _REDIRECT_URI
+        session      = data.get("session")
     except (ValueError, TypeError, KeyError):
         logger.error("oauth/callback: corrupt nonce value for nonce=%s", nonce)
         return jsonify({"error": "internal error"}), 500
+
+    if session_user_id(session) != user_id:
+        logger.warning("oauth/callback: the sign-in that started this authorization has ended (user_id=%s)", user_id)
+        return jsonify({"error": "the sign-in that started this authorization has ended"}), 400
 
     try:
         flow = _make_flow(redirect_uri)
@@ -408,36 +414,26 @@ def oauth_callback():
         logger.error("oauth/callback: token exchange failed for user_id=%s: %s", user_id, e)
         return jsonify({"error": "token exchange failed"}), 500
 
-    # Persist encrypted refresh token
+    # Set up the Gmail watch first, then store the connection and its watch in ONE write: a failure here
+    # changes nothing, so the user keeps the connection they had (token, cursor and watch together).
     try:
         gmail = build("gmail", "v1", credentials=creds)
-        profile = gmail.users().getProfile(userId="me").execute()
-        gmail_email = profile["emailAddress"]
-        upsert_token(user_id, gmail_email, creds.refresh_token)
-    except Exception as e:
-        logger.error("oauth/callback: failed to store token for user_id=%s: %s", user_id, e)
-        return jsonify({"error": "failed to store token"}), 500
-
-    # Start Gmail push notifications watch
-    try:
+        gmail_email = gmail.users().getProfile(userId="me").execute()["emailAddress"]
         watch = gmail.users().watch(
             userId="me",
             body={"topicName": _PUBSUB_TOPIC, "labelIds": ["INBOX"]},
         ).execute()
-        expires_ms  = int(watch["expiration"])
-        expires_at  = datetime.fromtimestamp(expires_ms / 1000, tz=timezone.utc).isoformat()
-        if not update_watch(user_id, str(watch["historyId"]), expires_at, gmail_email):
-            logger.warning("oauth/callback: user_id=%s connected another mailbox while %s was authorizing — "
-                           "watch not recorded; the newer connection keeps its own", user_id, gmail_email)
-            return jsonify({"error": "another mailbox was connected meanwhile; "
-                                     "this authorization was not applied"}), 409
-        logger.info(
-            "oauth/callback: watch started for user_id=%s email=%s expires=%s",
-            user_id, gmail_email, expires_at,
-        )
+        expires_at = datetime.fromtimestamp(int(watch["expiration"]) / 1000, tz=timezone.utc).isoformat()
     except Exception as e:
         logger.error("oauth/callback: watch setup failed for user_id=%s: %s", user_id, e)
-        return jsonify({"error": "token stored but watch failed — retry /oauth/start"}), 500
+        return jsonify({"error": "watch setup failed — nothing was changed, retry /oauth/start"}), 500
+
+    try:
+        upsert_token(user_id, gmail_email, creds.refresh_token, str(watch["historyId"]), expires_at)
+    except Exception as e:
+        logger.error("oauth/callback: failed to store connection for user_id=%s: %s", user_id, e)
+        return jsonify({"error": "failed to store token"}), 500
+    logger.info("oauth/callback: connected user_id=%s email=%s watch expires=%s", user_id, gmail_email, expires_at)
 
     return jsonify({"status": "authorized", "email": gmail_email})
 

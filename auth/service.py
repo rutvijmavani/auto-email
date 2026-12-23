@@ -105,6 +105,18 @@ def user_for_token(token):
     return _public(user) if user and user["is_active"] else None
 
 
+def session_key(token):
+    """A stable name for this sign-in (not the token), to remember which sign-in started something."""
+    return _token_hash(token)
+
+
+def session_user_id(key):
+    """Id of the user this sign-in still belongs to, or None once it ended (sign-out, expiry, password
+    change, role change, account turned off)."""
+    user = store.find_user_by_token_hash(key) if key else None
+    return user["id"] if user and user["is_active"] else None
+
+
 def sign_out(token):
     if token:
         store.delete_session(_token_hash(token))

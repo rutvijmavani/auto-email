@@ -82,7 +82,13 @@ class TestPage(ProfileCase):
     def page(self, who):
         at = AppTest.from_file(PAGE, default_timeout=30)
         at.session_state["auth_token"] = who["token"]
-        return at.run()
+        return self.run_page(at)
+
+    def run_page(self, at):
+        """Run the page and fail the test if the script raised."""
+        at.run()
+        self.assertEqual(len(at.exception), 0, [e.value for e in at.exception])
+        return at
 
     def test_saved_answers_are_shown_and_saving_writes_them(self):
         service.save(self.ada_id, {"first_name": "Ada", "sponsorship": "no"})
@@ -92,14 +98,14 @@ class TestPage(ProfileCase):
         at.text_input(key="f_city").set_value("Austin")
         at.selectbox(key="f_authorized").set_value("yes")
         [b for b in at.button if b.label == "Save profile"][0].click()
-        at.run()
+        self.run_page(at)
         saved = service.read(self.ada_id)
         self.assertEqual((saved["city"], saved["authorized"], saved["sponsorship"]), ("Austin", "yes", "no"))
 
     def test_an_untouched_empty_form_adds_no_blank_answers(self):
         at = self.page(self.bob)
         [b for b in at.button if b.label == "Save profile"][0].click()
-        at.run()
+        self.run_page(at)
         self.assertEqual(list(service.read(self.bob_id)), [])
 
     def test_a_signed_out_visitor_does_not_see_the_profile(self):

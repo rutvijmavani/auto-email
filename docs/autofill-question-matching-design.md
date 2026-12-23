@@ -78,10 +78,16 @@ authorization, sponsorship) come only from the user. They are never guessed.
   simplicity every position is treated as a US job for now. Reading the job's country in
   each ATS is separate research of what the extension can see per ATS; it is a later
   improvement and not part of this design.
-- **Agreed 2026-12-07, when the admin joins two roots** (decides "same" for a pair whose
-  wordings sit in different roots), values merge **per user**: only one value stored, keep
-  it; both values equal, keep it; both values different, leave the field **blank** so the
-  user answers again. A blank costs one answer; a wrong fill is never created.
+- **Agreed 2026-12-07, when two roots are joined** (the admin decides "same" for a pair
+  whose wordings sit in different roots, or, since 2026-12-17, Quora says "same" while
+  filling), values merge **per user**: only one value stored, keep it; both values equal,
+  keep it; both values different, leave the field **blank** so the user answers again. A
+  blank costs one answer; a wrong fill is never created.
+- **Agreed 2026-12-17, the nightly sweep** (`night.join_judged_same`) joins pairs Quora judged
+  "same" before joining moved to filling time. It skips a pair you answered "different" (in
+  either order), a pair Gemma disagrees on that still waits for you, and a suspended wording.
+  Two different saved answers merge by the rule above (blank, answered once); the sweep
+  lists those pairs.
 
 ## 4. Full flow (agreed unless marked)
 
@@ -106,7 +112,10 @@ Embedding: top n similar stored wordings                                 |
  v                                                                       |
 Quora judges each of the n (swapped order only if first >= 0.5)          |
  +-- rejects all ------------------------> BLANK                         |
- +-- picks one --------------------------> PREFILL its value ------------+
+ +-- says "same" to one or more ---------> new wording JOINS their roots now   |
+       (agreed 2026-12-17: the answer belongs to the root, so "same" means    |
+        one shared answer, whether or not the user keeps the prefill)         |
+                                         PREFILL the shared root's value -----+
                                                                          |
 BLANK: user answers -> saved as the user's value for the new root        |
                                                                          v
@@ -114,9 +123,9 @@ BLANK: user answers -> saved as the user's value for the new root        |
                                                           |                 |
                                                         keeps it        changes it
                                                           |                 |
-                                          new wording joins the     saved as the new value,
-                                          picked wording's root     no question asked; the
-                                                                    change is counted (4.3)
+                                          value stays        saved as the root's new value,
+                                                              no question asked; the change
+                                                              is counted (4.3)
 
 Then, in the background (new wordings with similar candidates):
 Gemma labels all n pairs -> labels go to the training table (section 5, 6)
@@ -594,8 +603,35 @@ day, 16,000 tokens a minute. Other pipeline jobs may share them.
 | Trigger | Agreed | Nightly, when there is at least one new pair. No minimum; it is an evolving process |
 | Data | Agreed | The pairs no live model has learned yet (training table), leaving out mismatched pairs the admin has not reviewed (5.1, 2026-12-09), both orders, at their natural ratio. No balancing and no weights: leaning toward "not same" gives blanks, not wrong fills. Revisit (as a measured experiment) only if same-root misses stay high |
 | "Opposite" | Proposed | Trained as "not same" (Quora only says same or not same) |
-| Start | Agreed 2026-12-06 | The **live model** (the last one that passed the check), not the original download |
-| Going live | Agreed | Judged against the **live model**, not against perfection (below) |
+| Start | Agreed 2026-12-06, changed 2026-12-18 | The **candidate** if there is one, else the **live model** (the last one that passed the check), never the original download. See "Live, previous and candidate" below |
+| Going live | Agreed | The candidate is judged against the **live model**, not against perfection (below) |
+
+**Live, previous and candidate (agreed 2026-12-18).** A rolled-back training must not throw
+the work away, so there are up to three model folders (`model_store.py`, built):
+
+| Folder | What it is |
+|---|---|
+| `model` | **Live**: what `server.py` uses. Replaced only when a candidate passes the check |
+| `model.previous` | The live model before it, to go back to |
+| `model.candidate` | **One slot.** Each `night.py` run trains the candidate (starting from it if it exists, else from live) and saves the result there, pass or fail, replacing what was in the slot. When it passes it moves into `model` (the old live becomes `previous`) and the slot is empty |
+
+- **What the `learned` column of a training pair says:** empty = no model has learned it;
+  `candidate` = the candidate has it; `trained <date time>` = the live model with that stamp
+  (also written in `stamp.txt` inside the model folder) went live with it. A pair is trained
+  only while it is empty, so nothing is trained twice.
+- **Fixing a wrong answer** goes through review, never by deleting the model: the pair goes
+  back to "not learned" with its answer cleared, the admin answers again ("same" joins, "different"
+  removes the link) and the model trains on the new answer on top of what it has. The check
+  shows whether it worked; a pair outside the check set is not seen (accepted). A "different"
+  for two questions that share a root only through other questions removes nothing: it is
+  warned about and the admin separates them by hand (the middle question is probably the
+  wrong one).
+- **Starting again** (`reset_training.py`, the answers are never touched): `candidate` deletes the
+  candidate and its pairs are learned again; `previous` makes the previous model live and
+  the pairs only the live model had are learned again (refused if the live model has no stamp,
+  that is, it was trained before stamps); `all` deletes every model and every pair is learned
+  again from the downloaded model. If a model folder is deleted by hand, the next run clears
+  the stamps that no longer match (`model_store.heal`).
 
 **The check (agreed 2026-12-06, simplified 2026-12-07).** The stored graph is the test.
 For each stored wording, run the new Quora against:
@@ -1720,7 +1756,7 @@ measured separately).
 11. The application log of section 11.8 (BUILT 2026-12-16): the table, the extension files
     that keep and send the fills, the VM route. It needs no other step except 9's sign-in route
     pattern, so it can be built before 7 and 8.
-12. **After deployment: move the unidentified-shapes file to Postgres** (agreed 2026-12-16).
+12. **After deployment: move the unidentified-shapes file to Postgres** (agreed 2026-12-16; widened 2026-12-22: it is now section 16, every user's gap reports through a signed-in VM route, instead of a copy of the local file).
     `autofill_prototype/unknowns.py` keeps what the extension did not understand (the Part 2
     reports of `/unknown`: site, what happened, up to 12 box names, never typed values) in
     `<data dir>/unknowns.jsonl`. Once the deploy has created the VM database tables: add an
@@ -1774,9 +1810,14 @@ them, with the data folder of the PC (`autofill_prototype/data/`) copied next to
 **Built 2026-12-16 (section 11.3, the link table), tested only on the test database:** a row is written
 when the admin answers "Same" and when a fill's picked question is kept for a new wording
 (`PostgresStorage.add_link`); the row's status follows the wording's suspend and restore
-(`set_suspended`); "Different" deletes the rows of that wording (`remove_links`, called from
-`Store.give_own_root`); the training row stays. The local files keep no links (their storage does nothing
-for these calls). Tests: `TestLinks` in `tests/test_autofill_pg_storage.py`.
+(`set_suspended`); "Different" deletes only the one link between the two questions
+(`Store.split`, `remove_link`) and the group falls apart along the links that are left; the side holding
+the link's newer question gets its own root (`link_groups.py`); two questions in one root with no link
+between them are left for manual review; the training row stays. Corrected 2026-12-19: before that,
+"Different" deleted every link of the wording and moved only that wording, and the local files kept no
+links. Now the files keep them in `links.csv`, `import_to_postgres.py` copies them, and
+`rebuild_links.py` writes the links old data lacks and lists the groups it cannot explain. Tests:
+`TestLinks` in `tests/test_autofill_pg_storage.py`, `test_server.py`.
 
 **Not built (deferred by the owner; noted 2026-12-16 after the full review of this document against the code):**
 
@@ -1785,7 +1826,7 @@ for these calls). Tests: `TestLinks` in `tests/test_autofill_pg_storage.py`.
   6 routes (`/fill /save /choose /history /company /unknown`) and no cache. `/fill /save /choose /history`
   still use the local files, not the VM database.
 - **Step 10:** the Gemma queue and the per-day Gemma count. `night.py` labels pairs directly.
-- **Step 12:** `unknowns.jsonl` is still a file, not a table.
+- **Step 12:** `unknowns.jsonl` is still a file, not a table (replaced by the plan of section 16, not built).
 - **Step 7:** the split models server (embedding and search on the VM; Quora, NLI and GLiNER on the PC).
 - **Section 5.2:** the examples table stays "proposed".
 
@@ -2045,10 +2086,81 @@ Found on a real Oracle page: "Add Education" opens a form inside the page, not a
 
 **Part 1: find the form by what changed.** Before pressing "Add" the extension remembers the page's boxes (`autofill/entry-form.js`, `F.entryForm.snapshot()`). After the press, the new boxes plus the nearest part of the page that holds all of them and its own "Save" are the form (`F.entryForm.since`). No tag name or class is looked for. A part that also holds a box that was already there is the page, not the form. Used by `platforms/oracle-history.js`; the generic `history.js` calls the platform's `beforeAdd()` before each press. Not covered: a form already open before Fill is pressed (the form is only known once Add was pressed).
 
-**Part 2: report what was not understood.** When pressing "Add" cannot continue (no Add found, or it showed no new block), `autofill/unknown.js` sends `/unknown` to the local server: site, page path, what happened, and the names of up to 12 boxes. Never what is typed in them. `autofill_prototype/unknowns.py` keeps one record per shape (site + what + box names; the job's own path is not part of the shape) in `<data dir>/unknowns.jsonl`. Later this moves to a VM table (step 8 of 14.8).
+**Part 2: report what was not understood.** When pressing "Add" cannot continue (no Add found, or it showed no new block), `autofill/unknown.js` sends `/unknown` to the local server: site, page path, what happened, and the names of up to 12 boxes. Never what is typed in them. `autofill_prototype/unknowns.py` keeps one record per shape (site + what + box names; the job's own path is not part of the shape) in `<data dir>/unknowns.jsonl`. Later this moves to a VM table (step 8 of 14.8); section 16 (2026-12-22) replaces this storage and email with gap reports from every user to the VM.
 
 **Email.** A new shape sends one email through the project's existing Gmail sender (`outreach/report_templates/base.py send_report_email`, GMAIL_EMAIL / GMAIL_APP_PASSWORD in `.env`; it writes to that same address) from a background thread, via `autofill_prototype/notify.py`. A failed email is printed and never stops the fill. The same shape is never emailed twice, also after a restart.
 
 **What a record holds (agreed 2026-12-16: as much detail as possible, never a value).** Site, page path, what happened, the box names, the "left for you" problems (quoted text emptied, so no answer leaves the page), and the page structure (`autofill/structure.js`): up to 60 boxes (tag, type, role, widget the fill chose, label, required, disabled, popup/autocomplete flags, the choices of a native list, the tags of its 5 parents) and up to 30 buttons (tag, type, role, text, parents). The full record is in the file; the email carries a readable copy. A record over 60000 characters is kept as a note only.
 
 **Reported:** Add stops (no Add found, or it showed no new block), and any "left for you" line whose reason says the page's shape is not understood (`F.why.isShape` in `reasons.js`: list did not open, page did not keep the value, no such choice, save refused, unbuilt box kind, and so on). Not reported: missing answers (a matching matter, not a page shape). Every new shape sends an email, so a burst of new sites means a burst of emails; the dedupe is per site + what + box names.
+
+
+## 16. Gap reports: what the fill did not understand, from every user (Agreed in discussion 2026-12-22, nothing built)
+
+**Why.** Section 15 reports only one case (an "Add" that cannot continue), to the local server on each user's own PC (`unknowns.jsonl`). The owner wants the development to be fed with as much real data as possible: new platforms, custom and unknown ATS sites, new page shapes inside a supported platform, boxes and clicks that did not work. So every signed-in user's extension reports every gap to the VM, and the owner reads one ranked list. This replaces section 15 Part 2 (storage and email) and step 12 of 14.8; the "Add cannot continue" check stays as one gap rule below.
+
+**Decisions (owner, 2026-12-22).**
+
+- Every user's extension reports, not only the owner's. The sender is signed in; the VM takes the user from the sign-in, never from the message (the pattern of 11.8: `fill-send.js`, `POST /autofill/fills`).
+- A scan of what the extension collected runs every 15 minutes, like `scripts/log_monitor.py`. It reads everything collected since its last run and sends **only** what was not understood. A page, click or request that went well is never sent.
+- The data goes to Postgres **on the VM**. The local server on the PC has no Postgres and is not on this path.
+- Nothing is guessed: no platform guess, no cause guess. A row holds what the extension saw, so support can be built from it.
+- JSON, not protobuf (the size is in the page samples, which are trimmed; JSON is readable when debugging; no build step in the extension).
+- The old file and its local email are replaced, not kept beside the new table (two stores would give two different counts). The file is imported once.
+
+**How a report gets to the VM.**
+
+1. The extension keeps what it already keeps: the page reports (`pages`), the click log (`clicks`), the request log (`requests`, `request-log.js`) and the step log.
+2. Every 15 minutes (a `chrome.alarms` alarm in the background worker) the scan reads the entries added since the last run (it remembers where it stopped), applies the gap rules, and puts each gap in an outbox in extension storage.
+3. The outbox is sent to the VM route with the user's sign-in. An entry is deleted only after the VM confirmed it; if the VM cannot be reached it is sent at the next run or when the browser starts. The VM ignores an entry it already has. Filling never waits for this.
+
+**What counts as a gap (the rules).** Each gap has a `kind`:
+
+| kind | Rule |
+|---|---|
+| `no_adapter` | The page is an application (below) on a host with no platform adapter in `autofill/platforms/`. Compared by host against the adapters; a plain yes or no. |
+| `new_shape` | The page `signature` (host, step title, box types and labels) was never reported before for this host. |
+| `box_not_understood` | A required box is empty and was not filled; or a box whose `choices_note` says the choices could not be read (no list appeared, list had no choices, field gone, value changed while reading); an unlabelled box; a blocked frame. |
+| `click_unjudged` | A click whose verdict is `unsure` or `blocked`. |
+| `request_failed` | A request to the application's own host with status 400 or higher, or a network error. Tracker and analytics hosts are not the application and are skipped. |
+| `add_stopped` | The existing section 15 check: "Add" not found, or it showed no new block. |
+| `fill_error` | The fill failed, timed out, the server was down, or the user was signed out in the middle of an application. |
+| `nothing_found` | Fill was pressed on an application page and no box was found (for example a form inside a frame the page does not allow reading). |
+
+The rules live in one file in the extension, with their numbers in `settings.js`. A new rule is one more entry, not a new path.
+
+**A site no one has heard of (a custom or new ATS).** The platform is not needed to decide that a page is an application. The test is by structure, in the extension, and does not use a host list: a form with a resume upload (`F.resumeBox()`), or several labelled boxes together with an Apply, Next or Submit button, or "apply" words in the page's address or title. A page that passes is an application page; a page that does not pass is never read for this and never sent. (Today the report tools run only on hosts listed in `manifest.json`, so a site not in the list, for example `*.salesforce-sites.com`, writes no page, click or request report. This section changes that: the followed set becomes "every page that passes the application test", and the manifest's list becomes only a starting set.) The first report from such a host is the signal "no adapter". The host and the path pieces (for example `fRecruit__Apply`) are facts in the row from which a platform rule can be written later.
+
+**What a row holds.** As much as the extension saw:
+
+- Where: host, path pattern, the page's own step title, the page `signature` and the page structure (`structure.js`).
+- What was on it: every box label, type, widget, whether required, filled, changed, empty, the choices, `choices_note`.
+- What happened: the clicks around the gap (text, id, verdict, signals, the requests right after, the ids sent and reused), the requests (method, URL without query, status, time, type, frame, the names of the sent fields), the step log lines, the error.
+- Order: the step's position as counted by the extension is stored only as an extra; the key is the page's own identity above, because a user can go back.
+
+**Never leaves the PC:** what the user typed or chose (values, quoted answers: the existing blanking of `unknown.js` and the click log), request bodies and values, headers, cookies, sign-in tokens, the query part of a URL. Ids found in a URL path are replaced by a marker, as in the shape. Not covered by the request log (Chrome's `webRequest` does not give them): response bodies and headers.
+
+**Tables on the VM** (named `autofill_*`, created by `init_db`; tests only on the test database):
+
+- `autofill_gap`: `shape_key` (hash of kind + host + path pattern + signature + rule) as the key, `kind`, `host`, `path_pattern`, `step_title`, `first_report` and `latest_report` (JSONB: the evidence above), `first_seen`, `last_seen`, `seen_count`.
+- `autofill_gap_user`: `shape_key`, `user_id`, `seen_count`, `last_seen` (the number of users per shape comes from here).
+
+**Limits.** A report over a size limit is cut down to its notes (as section 15 does at 60000 characters). Each user may send at most a set number of gaps per day, so one broken extension cannot flood the table; the number is a `config.py` setting. The shape is stored once however often it is sent; only its count grows.
+
+**Email.** One email when a shape is stored for the first time, sent from the VM through the project's existing Gmail sender. The same shape is never emailed twice.
+
+**Reading it.** A script prints the top gaps by users affected and by count, filtered by kind and host. A page in the frontend can come later.
+
+**Build order.**
+
+1. The tables in `db/schema.py`, the data module and the VM route (signed-in, with the daily cap).
+2. The extension: the application test, the gap rules, the scan with its alarm, the outbox and the sender (reusing the outbox pattern of `fill-send.js`).
+3. The email from the VM and the report script.
+4. Retire `/unknown`, `unknown.js`'s local call, `unknowns.py` and `notify.py`; import the old `unknowns.jsonl` once (a script like `import_to_postgres.py --user-id N`, run on the VM by the owner). `autofill_prototype` modules must not import `config.py`, so the VM side lives outside it.
+
+**Open points.**
+
+- Whether to also keep the response bodies of a failed Submit; that needs a different capture method and a wider permission.
+- Which tracker hosts are skipped by `request_failed`: a list in `settings.js`, to be filled from real reports.
+- The users' consent: a notice that gap reports go to the server (they hold no answers), to be settled before other users are added.
+- The sign-in lockout and the account switch-over of 14.8 are separate and unchanged.

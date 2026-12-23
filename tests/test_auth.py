@@ -173,6 +173,26 @@ class TestSignUpIn(AuthCase):
         self.assertIsNotNone(service.user_for_token(service.sign_in("old@auth-test.example", PASSWORD)["token"]))
 
 
+class TestSessionKey(AuthCase):
+    """Something started by a sign-in (the Gmail link) can check later that the same sign-in still stands."""
+
+    def test_the_key_names_the_user_until_the_sign_in_ends(self):
+        made = self.new_user()
+        key = service.session_key(made["token"])
+        self.assertEqual(service.session_user_id(key), made["user"]["id"])
+        service.sign_out(made["token"])
+        self.assertIsNone(service.session_user_id(key))
+
+    def test_a_password_reset_ends_the_sign_in_the_key_names(self):
+        made = self.new_user()
+        key = service.session_key(made["token"])
+        service.set_password("ada@auth-test.example", "another long password")
+        self.assertIsNone(service.session_user_id(key))
+
+    def test_no_key_names_nobody(self):
+        self.assertIsNone(service.session_user_id(None))
+
+
 class TestRoles(AuthCase):
     def test_sign_up_makes_a_normal_user(self):
         self.assertEqual(self.new_user()["user"]["role"], "user")

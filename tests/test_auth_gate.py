@@ -44,29 +44,35 @@ class GateCase(unittest.TestCase):
     def opened(self, at):
         return any("PAGE-OPEN" in m.value for m in at.markdown)
 
+    def run_page(self, at):
+        """Run the page and fail the test if the script raised: a crash must not pass as 'page not opened'."""
+        at.run()
+        self.assertEqual(len(at.exception), 0, [e.value for e in at.exception])
+        return at
+
 
 
 class TestAuthGate(GateCase):
     def test_signed_out_shows_the_form_and_not_the_page(self):
-        at = self.page().run()
+        at = self.run_page(self.page())
         self.assertFalse(self.opened(at))
         self.assertEqual(len(at.tabs), 2)
 
     def test_sign_up_opens_the_page(self):
-        at = self.page().run()
+        at = self.run_page(self.page())
         at.text_input(key="sign_up_email").set_value("new@gate-test.example")
         at.text_input(key="sign_up_password").set_value(PASSWORD)
         name = [t for t in at.text_input if t.label == "Name"][0]
         name.set_value("New Person")
         [b for b in at.button if b.label == "Create account"][0].click()
-        at.run()
+        self.run_page(at)
         self.assertTrue(self.opened(at))
 
     def test_a_signed_in_normal_user_is_refused_an_admin_page(self):
         token = service.sign_up("plain@gate-test.example", "Plain", PASSWORD)["token"]
         at = self.page("admin")
         at.session_state["auth_token"] = token
-        at.run()
+        self.run_page(at)
         self.assertFalse(self.opened(at))
         self.assertTrue(any("admin" in e.value for e in at.error))
 
@@ -76,7 +82,7 @@ class TestAuthGate(GateCase):
         token = service.sign_in("boss@gate-test.example", PASSWORD)["token"]
         at = self.page("admin")
         at.session_state["auth_token"] = token
-        at.run()
+        self.run_page(at)
         self.assertTrue(self.opened(at))
 
 
@@ -84,20 +90,20 @@ class TestCookie(GateCase):
     def test_a_refresh_with_a_good_cookie_stays_signed_in(self):
         token = service.sign_up("cookie@gate-test.example", "Cookie", PASSWORD)["token"]
         with mock.patch("frontend.auth_cookie.read", return_value=token):
-            self.assertTrue(self.opened(self.page().run()))
+            self.assertTrue(self.opened(self.run_page(self.page())))
 
     def test_a_bad_cookie_shows_the_form(self):
         with mock.patch("frontend.auth_cookie.read", return_value="not-a-real-token"):
-            self.assertFalse(self.opened(self.page().run()))
+            self.assertFalse(self.opened(self.run_page(self.page())))
 
     def test_sign_in_writes_the_cookie(self):
         service.sign_up("writer@gate-test.example", "Writer", PASSWORD)
         with mock.patch("frontend.auth_cookie.write") as write:
-            at = self.page().run()
+            at = self.run_page(self.page())
             at.text_input[0].set_value("writer@gate-test.example")
             at.text_input[1].set_value(PASSWORD)
             [b for b in at.button if b.label == "Sign in"][0].click()
-            at.run()
+            self.run_page(at)
             self.assertTrue(self.opened(at))
             write.assert_called_once_with(at.session_state["auth_token"])
 
@@ -105,9 +111,9 @@ class TestCookie(GateCase):
         token = service.sign_up("out@gate-test.example", "Out", PASSWORD)["token"]
         with mock.patch("frontend.auth_cookie.read", return_value=token), \
                 mock.patch("frontend.auth_cookie.delete") as delete:
-            at = self.page().run()
+            at = self.run_page(self.page())
             [b for b in at.button if b.label == "Sign out"][0].click()
-            at.run()
+            self.run_page(at)
             self.assertFalse(self.opened(at))
             delete.assert_called_once()
 
