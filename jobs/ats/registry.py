@@ -70,13 +70,14 @@ ATS_REGISTRY = {
         # PrimaryLocationCountry gives ISO alpha-2 on every listing ("US","TR","IN" …)
         # → listing-level alpha-2 gate in job_monitor drops non-US before filter_jobs().
         # listing_filter="full" still runs after the alpha-2 gate for title + text location.
-        # NOTE: description is ShortDescriptionStr (teaser) — full description TBD.
+        # The listing description is ShortDescriptionStr (teaser); the detail fetch fills the full
+        # description only (location/country/date are set at listing).
         "module":          oracle_hcm,
         "slug_type":       "json",
         "detect_phases":   ["career_page"],
         "site_search":     "site:oraclecloud.com/hcmUI",
         "listing_filter":  "full",
-        "has_detail":      False,
+        "has_detail":      True,
         "country_source":  "alpha2",
     },
 
@@ -444,6 +445,7 @@ def should_fetch_detail(job: dict, platform: str, config: dict,
         "icims":           "_base_url",
         "jobvite":         "_slug",
         "smartrecruiters": "_company_slug",
+        "oracle_hcm":      "_detail_url",
     }
     if platform == "taleo":
         return bool(job.get("_contest_no") and job.get("_base_url"))

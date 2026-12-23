@@ -73,10 +73,18 @@ def tpm_wait_seconds(model: str, estimated_tokens: int = 0) -> float:
     now = time.time()
     _prune_tpm(model, now)
     log = _tpm_token_log[model]
-    tokens_used = sum(t for _, t in log)
-    if tokens_used + estimated_tokens < limit or not log:
+    remaining = sum(t for _, t in log)
+    if remaining + estimated_tokens < limit or not log:
         return 0.0
-    return max(0.0, 60.0 - (now - log[0][0]) + 0.1)
+    # Entries expire oldest first: wait until enough have gone for the estimate to fit. When it cannot fit
+    # even in an empty window, wait until the window is empty (the last entry's expiry).
+    freed_at = log[0][0]
+    for stamp, tokens in log:
+        freed_at = stamp
+        remaining -= tokens
+        if remaining + estimated_tokens < limit:
+            break
+    return max(0.0, 60.0 - (now - freed_at) + 0.1)
 
 
 def record_tpm(model: str, tokens: int) -> None:
@@ -157,6 +165,12 @@ def can_call(model, user_id: int = 1, use_case: str = "email_content"):
     current = row["count"] if row else 0
     limit = DAILY_LIMITS.get(model, 0)
     conn.close()
+
+    if model not in DAILY_LIMITS:
+        # An env override (e.g. EMAIL_LLM_GEMINI_MODEL) can name a model with no quota entry:
+        # it is treated as exhausted, so say why instead of failing silently.
+        logger.error("can_call: model %r has no entry in DAILY_LIMITS (db/connection.py) — treated as "
+                     "exhausted; check the *_GEMINI_MODEL env overrides", model)
 
     if current >= limit:
         return False

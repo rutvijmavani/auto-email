@@ -462,12 +462,12 @@ H1B_LLM_GEMINI_MODEL       = os.getenv("H1B_LLM_GEMINI_MODEL", "gemma-4-31b-it")
 # LLM provider for email classification: "gemini" (Google AI API) or "local" (llama-server/Qwen3)
 # RPM / TPM / RPD limits live in db/connection.py (shared with ai_full_personalizer)
 EMAIL_LLM_PROVIDER         = os.getenv("EMAIL_LLM_PROVIDER", "gemini")
-EMAIL_LLM_GEMINI_MODEL     = os.getenv("EMAIL_LLM_GEMINI_MODEL", "gemma-4-26b-it")
+EMAIL_LLM_GEMINI_MODEL     = os.getenv("EMAIL_LLM_GEMINI_MODEL", "gemma-4-26b-a4b-it")
 
 # LLM provider for ATS career-URL disambiguation in discover_h1b_ats.py
 # RPM / TPM / RPD limits live in db/connection.py
 DISCOVER_ATS_LLM_PROVIDER  = os.getenv("DISCOVER_ATS_LLM_PROVIDER", "gemini")
-DISCOVER_ATS_GEMINI_MODEL  = os.getenv("DISCOVER_ATS_GEMINI_MODEL", "gemma-4-26b-it")
+DISCOVER_ATS_GEMINI_MODEL  = os.getenv("DISCOVER_ATS_GEMINI_MODEL", "gemma-4-26b-a4b-it")
 
 # Brave results requested per Phase 4 search (API max 20; one request = one quota call at any count)
 BRAVE_RESULT_COUNT = int(os.getenv("BRAVE_RESULT_COUNT", "20"))
@@ -622,6 +622,8 @@ CAREER_DETECTOR_MAX_API_PROBES = int(os.getenv("CAREER_DETECTOR_MAX_API_PROBES",
 CAREER_DETECTOR_LISTING_PAGES  = int(os.getenv("CAREER_DETECTOR_LISTING_PAGES",     "2"))
 CAREER_DETECTOR_DETAIL_SAMPLE  = int(os.getenv("CAREER_DETECTOR_DETAIL_SAMPLE",     "3"))
 # Max bytes read from any single career-page / JS-bundle / API response (career_detector, career_page)
+# Wall-clock limit for one browser sub-request in the job scraper (request and whole body), in seconds
+JOB_SCRAPER_REQUEST_DEADLINE_S = float(os.getenv("JOB_SCRAPER_REQUEST_DEADLINE_S", "60"))
 HTTP_FETCH_MAX_BYTES           = int(os.getenv("HTTP_FETCH_MAX_BYTES",   str(10 * 1024 * 1024)))
 if HTTP_FETCH_MAX_BYTES <= 0:
     raise ValueError(f"HTTP_FETCH_MAX_BYTES must be > 0, got {HTTP_FETCH_MAX_BYTES}")
@@ -639,6 +641,15 @@ REDIS_DETAIL_ADAPTIVE  = "queue:detail:adaptive"  # LIST — high priority detai
 REDIS_DETAIL_FULLSCAN  = "queue:detail:fullscan"  # LIST — low priority detail fetches
 REDIS_DETAIL_DLQ       = "queue:detail:dlq"       # LIST — dead-letter queue for dropped payloads (≤200)
 REDIS_EMAIL_PUSH       = "queue:email:push"        # LIST — incoming Pub/Sub email notifications
+# When Gmail no longer holds the saved history cursor (HTTP 404), the watch renewal re-reads this many of the
+# newest INBOX messages instead, so a long outage does not leave the watch unrenewed and the interval unread.
+GMAIL_RECONCILE_MAX_MESSAGES = int(os.getenv("GMAIL_RECONCILE_MAX_MESSAGES", "200"))
+# ...and never reads further back than this (Gmail keeps history about a week), nor before the last time the
+# mailbox's cursor was written, so mail from before the outage is not sent through classification.
+GMAIL_RECONCILE_MAX_AGE_DAYS = int(os.getenv("GMAIL_RECONCILE_MAX_AGE_DAYS", "7"))
+# Before the cursor moves past recovered mail, Redis must confirm (WAITAOF, Redis 7.2+) that the queued
+# entries are on disk; it waits at most this long. Redis flushes its log once a second, so this is normally ~1 s.
+GMAIL_RECOVERY_AOF_WAIT_MS = int(os.getenv("GMAIL_RECOVERY_AOF_WAIT_MS", "5000"))
 REDIS_EMAIL_DLQ        = "queue:email:dlq"         # LIST — dead-letter queue for failed email jobs (≤200)
 REDIS_CYCLE_START      = "cycle:start"             # STRING — Unix ts of today's cycle start
 REDIS_FEED_VERIFY_PREFIX = "verify:feed"           # STRING per company — set NX with TTL JOBVITE_FEED_VERIFY_INTERVAL_H; present = checked recently
@@ -1028,6 +1039,49 @@ REDIS_WORKER_CUR_PREFIX = "worker:cur"          # key per consumer: current msg 
 REDIS_WORKER_HEALTH_STREAM = "worker:health_history"   # STREAM of periodic pool snapshots
 WORKER_HEALTH_SNAPSHOT_INTERVAL_S = int(os.getenv("WORKER_HEALTH_SNAPSHOT_INTERVAL_S", "3600"))
 WORKER_HEALTH_STREAM_MAXLEN = int(os.getenv("WORKER_HEALTH_STREAM_MAXLEN", "2000"))
+
+# Autofill: length of the question-embedding vectors (the embedding model's output size).
+# 0 = do not add the embedding column yet; it also needs pgvector installed (db/schema_autofill.py).
+AUTOFILL_EMBEDDING_DIM = int(os.getenv("AUTOFILL_EMBEDDING_DIM", "0"))
+
+# Resume upload on the profile page: biggest file (MB) and allowed file endings (comma separated).
+AUTOFILL_RESUME_MAX_MB = int(os.environ.get("AUTOFILL_RESUME_MAX_MB", "5"))
+AUTOFILL_RESUME_TYPES = os.environ.get("AUTOFILL_RESUME_TYPES", "pdf,doc,docx")
+
+# Decision log (autofill_decision/): most candidate names kept per field and longest name kept (characters).
+AUTOFILL_DECISION_MAX_CANDIDATES = int(os.getenv("AUTOFILL_DECISION_MAX_CANDIDATES", "50"))
+AUTOFILL_DECISION_NAME_MAX = int(os.getenv("AUTOFILL_DECISION_NAME_MAX", "300"))
+
+# Check results (autofill_check_result, design 11.6): days the per-pair rows are kept; the run row is kept for good.
+AUTOFILL_CHECK_RESULT_KEEP_DAYS = int(os.getenv("AUTOFILL_CHECK_RESULT_KEEP_DAYS", "90"))
+# Training pairs (autofill_training, design 6): days a pair is kept once a live model has learned it.
+AUTOFILL_TRAINING_KEEP_DAYS = int(os.getenv("AUTOFILL_TRAINING_KEEP_DAYS", "90"))
+
+# Application log (autofill_fill_log/): most fills taken from one message, the largest count or time
+# (ms) taken for one number, how old a fill's click time may be (days) and how far ahead of this
+# server's clock (minutes; the browser's clock may differ a little).
+AUTOFILL_FILL_LOG_MAX_FILLS = int(os.getenv("AUTOFILL_FILL_LOG_MAX_FILLS", "200"))
+AUTOFILL_FILL_LOG_MAX_NUMBER = int(os.getenv("AUTOFILL_FILL_LOG_MAX_NUMBER", "86400000"))
+AUTOFILL_FILL_LOG_MAX_AGE_DAYS = int(os.getenv("AUTOFILL_FILL_LOG_MAX_AGE_DAYS", "30"))
+AUTOFILL_FILL_LOG_CLOCK_SKEW_MINUTES = int(os.getenv("AUTOFILL_FILL_LOG_CLOCK_SKEW_MINUTES", "10"))
+AUTOFILL_FILL_LOG_ID_MAX = int(os.getenv("AUTOFILL_FILL_LOG_ID_MAX", "64"))
+
+# The VM's receiver of the autofill server's log lines (scripts/autofill_log_receiver.py). It listens on
+# the VM's Tailscale address only: no sign-in, the private link is the proof. HOST must be set (the
+# address `tailscale ip -4` shows) or the receiver will not start; PORT and the largest request follow.
+AUTOFILL_LOG_RECEIVER_HOST = os.getenv("AUTOFILL_LOG_RECEIVER_HOST", "")
+AUTOFILL_LOG_RECEIVER_PORT = int(os.getenv("AUTOFILL_LOG_RECEIVER_PORT", "5056"))
+AUTOFILL_LOG_RECEIVER_MAX_BYTES = int(os.getenv("AUTOFILL_LOG_RECEIVER_MAX_BYTES", "400000"))
+AUTOFILL_LOG_RECEIVER_MAX_MSG_CHARS = int(os.getenv("AUTOFILL_LOG_RECEIVER_MAX_MSG_CHARS", "8000"))
+
+# Sign-in (auth/): how long a sign-in lasts, the shortest password, and the password-hash cost.
+AUTH_SESSION_DAYS = int(os.getenv("AUTH_SESSION_DAYS", "30"))
+AUTH_PASSWORD_MIN_LENGTH = int(os.getenv("AUTH_PASSWORD_MIN_LENGTH", "10"))
+AUTH_EMAIL_MAX_LENGTH = int(os.getenv("AUTH_EMAIL_MAX_LENGTH", "254"))  # longest address; longer is refused before any pattern runs
+AUTH_SCRYPT_N = int(os.getenv("AUTH_SCRYPT_N", str(2 ** 14)))  # memory/CPU cost, a power of two
+# Wrong passwords allowed for one email inside the window before sign-in is refused for the rest of it.
+AUTH_MAX_FAILED_SIGNINS = int(os.getenv("AUTH_MAX_FAILED_SIGNINS", "5"))
+AUTH_FAILED_WINDOW_MINUTES = int(os.getenv("AUTH_FAILED_WINDOW_MINUTES", "15"))
 # A pool worker that is alive but has published no heartbeat within
 # (slowest start-up seen for its type) x PROGRESS_GAP_FACTOR never finished starting
 # and is killed and replaced.  No deadline until one start-up has been observed.
@@ -1039,3 +1093,15 @@ REDIS_START_LATENCY_HASH = "worker:start_latency"   # HASH worker type -> slowes
 # Tracked by company_poll_stats.warming_polls_remaining (NULL = STABLE).
 WARMING_POLLS_COUNT     = 3                     # polls at fixed interval before STABLE
 WARMING_INTERVAL_S      = 2 * 3600             # 2h fixed interval during WARMING
+
+# ── Published-email finder (jobs/published_email.py, scripts/find_email.py) ───
+# Only addresses a company's own pages print are reported; nothing is guessed.
+FIND_EMAIL_PAGE_WORDS     = [w.strip() for w in os.getenv(
+    "FIND_EMAIL_PAGE_WORDS", "contact,about,team,career,job,people,company,leadership").split(",") if w.strip()]
+FIND_EMAIL_MAX_PAGES      = int(os.getenv("FIND_EMAIL_MAX_PAGES", "15"))     # pages read per company
+FIND_EMAIL_TIMEOUT_S      = int(os.getenv("FIND_EMAIL_TIMEOUT_S", "10"))
+FIND_EMAIL_MAX_BYTES      = int(os.getenv("FIND_EMAIL_MAX_BYTES", str(2 * 1024 * 1024)))  # bytes read per page or robots.txt
+FIND_EMAIL_MAX_REDIRECTS  = int(os.getenv("FIND_EMAIL_MAX_REDIRECTS", "5"))  # hops followed for one address, each checked against robots.txt
+FIND_EMAIL_CONTEXT_LEVELS = int(os.getenv("FIND_EMAIL_CONTEXT_LEVELS", "4")) # how far up the page a name may sit from its address
+FIND_EMAIL_CONTEXT_CHARS  = int(os.getenv("FIND_EMAIL_CONTEXT_CHARS", "300"))
+FIND_EMAIL_USER_AGENT     = os.getenv("FIND_EMAIL_USER_AGENT", "Mozilla/5.0 (compatible; recruiter-pipeline-email-finder)")

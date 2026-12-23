@@ -20,6 +20,8 @@ import time
 from datetime import datetime, timedelta, timezone
 
 from db.connection import get_conn
+from db.schema_autofill import create_autofill_tables
+from db.schema_auth import create_auth_tables
 from config import (
     RETENTION_OUTREACH_SENT,
     RETENTION_OUTREACH_PENDING,
@@ -273,6 +275,11 @@ def _cleanup_h1b_enrichment_metrics(c):
 def _cleanup_unmatched_emails(c):
     cutoff = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat()
     c.execute("DELETE FROM unmatched_emails WHERE created_at < %s", (cutoff,))
+
+
+def _cleanup_applied_emails(c):
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat()
+    c.execute("DELETE FROM applied_emails WHERE applied_at < %s", (cutoff,))
 
 
 def _cleanup_seen_job_ids(c):
@@ -1071,6 +1078,13 @@ def init_db():
             updated_at        TIMESTAMPTZ DEFAULT NOW()
         )
     """)
+    # history_updated_at: when last_history_id last moved forward (updated_at also changes on re-authorization
+    # and watch renewal, so it cannot say how far back mail may be missing). NULL = unknown.
+    c.execute("ALTER TABLE gmail_tokens ADD COLUMN IF NOT EXISTS history_updated_at TIMESTAMPTZ")
+    # connection_no: which connection of this account to a mailbox the row is. It goes up each time the account
+    # connects a DIFFERENT mailbox, so work queued under an earlier connection (even to the same address, after
+    # a switch away and back) can be told apart from the current one and refused.
+    c.execute("ALTER TABLE gmail_tokens ADD COLUMN IF NOT EXISTS connection_no INT NOT NULL DEFAULT 1")
 
     # unmatched_emails: job-related emails where the matching funnel returned
     # 0 candidates. Surfaced in the daily digest so the user can manually act.
@@ -1112,6 +1126,19 @@ def init_db():
         CREATE INDEX IF NOT EXISTS idx_unmatched_emails_created_at
         ON unmatched_emails(created_at)
     """)
+
+    # applied_emails: a mail message that already updated an application. A message delivered twice (a retry,
+    # a recovery batch queued again) must not close a second application once the first has left the active
+    # set. Written in the same statement as the update; cleaned up after 30 days (_cleanup_applied_emails).
+    c.execute("""
+        CREATE TABLE IF NOT EXISTS applied_emails (
+            user_id           INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            gmail_message_id  TEXT NOT NULL,
+            applied_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            PRIMARY KEY (user_id, gmail_message_id)
+        )
+    """)
+    c.execute("CREATE INDEX IF NOT EXISTS idx_applied_emails_applied_at ON applied_emails(applied_at)")
 
     # ── Phase 1: Incremental dedup tables ────────────────────────────────────
 
@@ -2308,6 +2335,10 @@ def init_db():
     ]:
         c.execute(f"ALTER TABLE dol_h1b_employers ADD COLUMN IF NOT EXISTS {col} {typ}")
 
+    # ── Autofill question matching tables (design doc section 11 and 14.4) ────
+    create_auth_tables(c)
+    create_autofill_tables(c)
+
     # ── Cleanup pass ─────────────────────────────────────────────────────────
     _cleanup_auto_close_applications(c)
     _cleanup_closed_application_recruiters(c)
@@ -2333,6 +2364,7 @@ def init_db():
     _cleanup_custom_ats_inspection(c)
     _cleanup_seen_job_ids(c)
     _cleanup_unmatched_emails(c)
+    _cleanup_applied_emails(c)
     _cleanup_h1b_enrichment_metrics(c)
 
     # Two disjoint sets of USCIS petitions contribute to each DOL FEIN:

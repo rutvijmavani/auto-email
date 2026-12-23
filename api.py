@@ -7,7 +7,7 @@ import time
 from datetime import datetime, timezone
 
 import requests as _requests
-from flask import Flask, request, jsonify, make_response, redirect
+from flask import Flask, g, request, jsonify, make_response
 from dotenv import load_dotenv
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import Flow
@@ -22,9 +22,13 @@ from config import (
     HEAD_CHECK_ON_DEMAND,
     REDIS_EMAIL_PUSH,
 )
+from auth.flask_guard import bearer_token, require_role
+from auth.service import AuthError, session_key, session_user_id, sign_in, sign_out, sign_up
+from autofill_decision import service as decision_log
+from autofill_fill_log import service as fill_log
 from db.applications import add_application
 from db.connection import get_conn
-from db.gmail_tokens import upsert_token, update_watch
+from db.gmail_tokens import get_binding_by_email, upsert_token
 from workers.redis_client import get_redis
 
 _GMAIL_SCOPES       = ["https://www.googleapis.com/auth/gmail.readonly"]
@@ -52,7 +56,7 @@ _API_KEY = os.environ.get('EXTENSION_API_KEY', '')
 
 def _cors(response):
     response.headers['Access-Control-Allow-Origin'] = '*'
-    response.headers['Access-Control-Allow-Headers'] = 'Content-Type, X-API-Key'
+    response.headers['Access-Control-Allow-Headers'] = 'Content-Type, X-API-Key, Authorization'
     response.headers['Access-Control-Allow-Methods'] = 'POST, GET, OPTIONS'
     return response
 
@@ -102,17 +106,56 @@ def log_error_endpoint():
     return '', 204
 
 
+@app.route('/auth/<action>', methods=['OPTIONS'])
+def auth_options(action):
+    return _cors_preflight()
+
+
+def _json_object():
+    """The request's JSON when it is an object; anything else (a list, a number, no JSON) counts as empty."""
+    data = request.get_json(silent=True)
+    return data if isinstance(data, dict) else {}
+
+
+def _auth_reply(work):
+    """Runs `work` and answers with its result, or with the AuthError's message and status."""
+    try:
+        return jsonify(work()), 200
+    except AuthError as e:
+        return jsonify({'error': str(e)}), e.status
+
+
+@app.route('/auth/sign-up', methods=['POST'])
+def auth_sign_up():
+    data = _json_object()
+    return _auth_reply(lambda: sign_up(data.get('email'), data.get('name'), data.get('password')))
+
+
+@app.route('/auth/sign-in', methods=['POST'])
+def auth_sign_in():
+    data = _json_object()
+    return _auth_reply(lambda: sign_in(data.get('email'), data.get('password')))
+
+
+@app.route('/auth/sign-out', methods=['POST'])
+def auth_sign_out():
+    return _auth_reply(lambda: sign_out(bearer_token()) or {'ok': True})
+
+
+@app.route('/auth/me', methods=['GET'])
+@require_role()
+def auth_me():
+    return jsonify(g.user)
+
+
 @app.route('/add-application', methods=['OPTIONS'])
 def add_application_options():
     return _cors(make_response('', 204))
 
 
 @app.route('/add-application', methods=['POST'])
+@require_role()
 def add_application_endpoint():
-    if _API_KEY and not hmac.compare_digest(request.headers.get('X-API-Key', ''), _API_KEY):
-        logger.warning("unauthorized request from origin=%r", request.headers.get('Origin', ''))
-        return jsonify({'error': 'unauthorized'}), 401
-
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         logger.warning("invalid payload — expected JSON object, got %s", type(data).__name__)
@@ -122,13 +165,7 @@ def add_application_endpoint():
     job_url   = (data.get('job_url')   or '').strip()
     job_title = (data.get('job_title') or '').strip() or None
     status    = data.get('status', 'active')
-    try:
-        user_id = int(data.get('user_id', 1))
-        if user_id <= 0:
-            raise ValueError
-    except (ValueError, TypeError):
-        logger.warning("rejected request — invalid user_id %r", data.get('user_id'))
-        return jsonify({'error': 'user_id must be a positive integer'}), 400
+    user_id = g.user['id']  # who is signed in, never what the request claims
 
     if not company:
         logger.warning("rejected request — missing company")
@@ -159,8 +196,29 @@ def add_application_endpoint():
         logger.info("added application id=%s company=%r user_id=%s status=%s", app_id, company, user_id, status)
     else:
         logger.info("duplicate application id=%s company=%r user_id=%s", app_id, company, user_id)
+    # The Submit popup's guesses, when it sent them: kept to measure how often the user corrects them.
+    # Also on a retry: the application may be saved while its first log write was not. The write keeps
+    # the first row it gets, so a retry never doubles it.
+    if data.get('decision') is not None:
+        decision_log.record(app_id, data['decision'], company, job_title)
 
     return jsonify({'id': app_id, 'created': created}), 201 if created else 200
+
+
+@app.route('/autofill/fills', methods=['POST'])
+@require_role()
+def autofill_fills_endpoint():
+    """The application log (design 11.8): the fills of a submitted application, numbers only."""
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not isinstance(data.get('fills'), list):
+        return jsonify({'error': 'fills must be a list'}), 400
+    user_id = g.user['id']  # who is signed in, never what the request claims
+    try:
+        new, skipped, taken = fill_log.record(user_id, data['fills'])
+    except Exception:
+        logger.error("fill log not written (user_id=%s)", user_id, exc_info=True)
+        return jsonify({'error': 'failed to save'}), 500
+    return jsonify({'new': new, 'skipped': skipped, 'taken': taken})   # the sender keeps whatever is not taken
 
 
 # ── Gmail Push Notifications ──────────────────────────────────────────────────
@@ -201,7 +259,21 @@ def email_push():
         logger.warning("email-push: failed to decode message: %s", e)
         return '', 204
 
-    payload = json.dumps({"email": email_address, "history_id": history_id})
+    # Name the account and connection that hold the address now: if the address moves to another account
+    # before the worker reads this, the worker discards it instead of running it under the new holder.
+    try:
+        binding = get_binding_by_email(email_address)
+    except Exception as e:
+        logger.error("email-push: binding lookup failed for %s: %s", email_address, e)
+        return '', 500  # tell Pub/Sub to retry
+    if not binding:
+        # Nobody holds this address now. A push queued without a holder would run under whoever connects it
+        # next, which is what the binding exists to prevent; Gmail will push again for mail that arrives later.
+        logger.warning("email-push: no account holds %s — discarded", email_address)
+        return '', 200
+    notification = {"email": email_address, "history_id": history_id,
+                    "user_id": binding["user_id"], "connection_no": binding["connection_no"]}
+    payload = json.dumps(notification)
     try:
         get_redis().lpush(REDIS_EMAIL_PUSH, payload)
     except Exception as e:
@@ -251,28 +323,28 @@ def _make_flow(redirect_uri: str) -> Flow:
 _OAUTH_NONCE_TTL = 600   # seconds — nonce expires after 10 minutes
 
 
-@app.route('/oauth/start')
+@app.route('/oauth/start', methods=['POST'])
+@require_role()
 def oauth_start():
     """
-    Begin the OAuth flow for a user. Visit this URL once per user to grant
-    Gmail read access.
+    Begin the OAuth flow for the signed-in user. Answers with the Google consent URL
+    ({"url": ...}); the client then sends the browser there. On approval, Google calls
+    /oauth/callback.
 
-    Query param: user_id (int) — must already exist in the users table.
-
-    Redirects to Google's consent screen. On approval, Google calls /oauth/callback.
+    The account to link is the signed-in one (g.user), never a user_id the request names:
+    Google consent authorizes a mailbox, not the Pipeline account it is attached to.
     The OAuth state param carries a one-time server-generated nonce (not user_id
-    directly) so user_id is never exposed in the redirect URI.
+    directly) so user_id is never exposed in the redirect URI. The nonce also remembers which sign-in
+    started it: if that sign-in ends before Google calls back (sign-out, password reset), the callback refuses.
     """
-    user_id = request.args.get("user_id", type=int)
-    if not user_id:
-        return jsonify({"error": "user_id required"}), 400
+    user_id = g.user['id']
 
     redirect_uri = _get_redirect_uri()
     nonce = secrets.token_urlsafe(32)
     try:
         get_redis().set(
             f"oauth:nonce:{nonce}",
-            json.dumps({"user_id": user_id, "redirect_uri": redirect_uri}),
+            json.dumps({"user_id": user_id, "redirect_uri": redirect_uri, "session": session_key(bearer_token())}),
             ex=_OAUTH_NONCE_TTL,
         )
     except Exception as e:
@@ -285,8 +357,8 @@ def oauth_start():
         prompt="consent",   # force refresh token on every auth
         state=nonce,
     )
-    logger.info("oauth/start redirecting user_id=%s to Google consent", user_id)
-    return redirect(auth_url)
+    logger.info("oauth/start: consent url issued for user_id=%s", user_id)
+    return jsonify({"url": auth_url})
 
 
 @app.route('/oauth/callback')
@@ -325,9 +397,14 @@ def oauth_callback():
         data = json.loads(raw)
         user_id      = int(data["user_id"])
         redirect_uri = data.get("redirect_uri") or _REDIRECT_URI
+        session      = data.get("session")
     except (ValueError, TypeError, KeyError):
         logger.error("oauth/callback: corrupt nonce value for nonce=%s", nonce)
         return jsonify({"error": "internal error"}), 500
+
+    if session_user_id(session) != user_id:
+        logger.warning("oauth/callback: the sign-in that started this authorization has ended (user_id=%s)", user_id)
+        return jsonify({"error": "the sign-in that started this authorization has ended"}), 400
 
     try:
         flow = _make_flow(redirect_uri)
@@ -337,32 +414,26 @@ def oauth_callback():
         logger.error("oauth/callback: token exchange failed for user_id=%s: %s", user_id, e)
         return jsonify({"error": "token exchange failed"}), 500
 
-    # Persist encrypted refresh token
+    # Set up the Gmail watch first, then store the connection and its watch in ONE write: a failure here
+    # changes nothing, so the user keeps the connection they had (token, cursor and watch together).
     try:
         gmail = build("gmail", "v1", credentials=creds)
-        profile = gmail.users().getProfile(userId="me").execute()
-        gmail_email = profile["emailAddress"]
-        upsert_token(user_id, gmail_email, creds.refresh_token)
-    except Exception as e:
-        logger.error("oauth/callback: failed to store token for user_id=%s: %s", user_id, e)
-        return jsonify({"error": "failed to store token"}), 500
-
-    # Start Gmail push notifications watch
-    try:
+        gmail_email = gmail.users().getProfile(userId="me").execute()["emailAddress"]
         watch = gmail.users().watch(
             userId="me",
             body={"topicName": _PUBSUB_TOPIC, "labelIds": ["INBOX"]},
         ).execute()
-        expires_ms  = int(watch["expiration"])
-        expires_at  = datetime.fromtimestamp(expires_ms / 1000, tz=timezone.utc).isoformat()
-        update_watch(user_id, str(watch["historyId"]), expires_at)
-        logger.info(
-            "oauth/callback: watch started for user_id=%s email=%s expires=%s",
-            user_id, gmail_email, expires_at,
-        )
+        expires_at = datetime.fromtimestamp(int(watch["expiration"]) / 1000, tz=timezone.utc).isoformat()
     except Exception as e:
         logger.error("oauth/callback: watch setup failed for user_id=%s: %s", user_id, e)
-        return jsonify({"error": "token stored but watch failed — retry /oauth/start"}), 500
+        return jsonify({"error": "watch setup failed — nothing was changed, retry /oauth/start"}), 500
+
+    try:
+        upsert_token(user_id, gmail_email, creds.refresh_token, str(watch["historyId"]), expires_at)
+    except Exception as e:
+        logger.error("oauth/callback: failed to store connection for user_id=%s: %s", user_id, e)
+        return jsonify({"error": "failed to store token"}), 500
+    logger.info("oauth/callback: connected user_id=%s email=%s watch expires=%s", user_id, gmail_email, expires_at)
 
     return jsonify({"status": "authorized", "email": gmail_email})
 
