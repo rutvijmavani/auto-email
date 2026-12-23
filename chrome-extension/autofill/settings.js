@@ -258,6 +258,7 @@ const AUTOFILL_NOT_COMPANY = /^(jobs?|careers?|apply|application|hiring|work|com
 // cut at these separators, a copyright line ends where the legal sentence starts, and only this
 // much text and this many words of a clue are looked at.
 const AUTOFILL_CLUE_MIN_MENTIONS = 1;
+const AUTOFILL_CLUE_AGREED_FIELDS = 2;   // strong fields holding a whole clue word for word: the name is agreed, never cut
 // Where a name may stand, in two layers. The strong layer is tried first and its clues are cut into
 // runs of words. The weak layer is tried only when no strong clue is said in the text, and each of
 // its clues is used whole, never cut into single words.
