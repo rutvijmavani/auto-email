@@ -34,9 +34,15 @@
   const fieldsHolding = (record, word) => AUTOFILL_CLUE_STRONG_FIELDS
     .filter((field) => (record.names[field] || []).some((clue) => wordsOf(clue).some((w) => w[0].toLowerCase() === word))).length;
 
+  // How many strong clue fields hold exactly this name as a whole clue.
+  const fieldsSaying = (record, words) => AUTOFILL_CLUE_STRONG_FIELDS.filter((field) => (record.names[field] || [])
+    .some((clue) => { const w = wordsOf(clue); return w.length === words.length && w.every((x, i) => x[0].toLowerCase() === words[i]); })).length;
+
   // One piece of a clue: its longest run the text says, then "at Airbnb": an edge word that the
   // text says less often than the run without it is cut ("Airbnb" is said more than "Engineer at
-  // Airbnb"). A run cut down to one word needs that word in 2 or more strong fields.
+  // Airbnb"). A run cut down to one word needs that word in 2 or more strong fields. A whole clue
+  // that 2 or more strong fields hold word for word is a name they agree on ("Spring Health"): it is
+  // never cut, however often its last word is said alone ("health").
   const bestRun = (clue, piece, textTokens, record) => {
     const said = (from, to) => mentions(textTokens, piece.slice(from, to).map((w) => w[0]));
     let found = null;
@@ -48,8 +54,9 @@
     }
     if (!found) return null;
     const whole = piece.slice(found.from, found.to).map((w) => w[0].toLowerCase());
+    const agreed = found.to - found.from === wordsOf(clue).length && fieldsSaying(record, whole) >= AUTOFILL_CLUE_AGREED_FIELDS;
     let { from, to, count } = found;
-    for (let moved = true; moved && to - from > 1;) {
+    for (let moved = !agreed; moved && to - from > 1;) {
       moved = false;
       for (const [x, y] of [[from + 1, to], [from, to - 1]]) {
         const more = said(x, y);
