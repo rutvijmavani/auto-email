@@ -1,6 +1,6 @@
 // chrome-extension/field_scan.js
 // Autofill, read-only stage (docs/autofill-design.md, section 5 step 1).
-// Scans application forms as the page changes and stores what it found in extension storage.
+// Scans application forms as the page changes and hands what it found to the application log (autofill/app-log.js).
 // It reads what each field holds (never passwords or ID/card numbers) and keeps it in this browser;
 // it never fills, submits or sends anything. The only clicks it
 // makes are to open a dropdown, read its choices and close it without picking, while the user
@@ -15,7 +15,6 @@
   const S = window.JcoScan;
   const F = window.JcoFill;
   const { PANEL_ID } = S;
-  const STORE_KEY = 'autofillScans';
 
   const attempted = new Set(); // step|field key already tried, so auto-read does not loop
   let autoTimer = null;
@@ -32,16 +31,8 @@
 
   const signatureOf = (report) => `${report.step}#${report.fields.map((f) => f.key).join('~')}`;
 
-  const loadReports = async () => (await chrome.storage.local.get(STORE_KEY))[STORE_KEY] || [];
-
-  const save = async (report) => {
-    const signature = signatureOf(report);
-    const reports = (await loadReports()).filter((r) => r.signature !== `${report.host}#${signature}`);
-    // The code of the boxes is kept once per step, on its newest report: storage is limited.
-    reports.filter((r) => r.host === report.host && r.step === report.step).forEach((r) => { delete r.shapes; delete r.adders; });
-    reports.push({ ...report, signature: `${report.host}#${signature}` });
-    await chrome.storage.local.set({ [STORE_KEY]: reports.slice(-AUTOFILL_MAX_REPORTS) });
-  };
+  // How many steps the application log holds with a page report: the panel stays for copying them.
+  const storedSteps = async () => (await F.appLog.load()).reduce((n, app) => n + app.steps.filter((s) => s.page).length, 0);
 
   const button = (text, onClick) => {
     const el = document.createElement('button');
@@ -88,10 +79,9 @@
       button('Read choices', () => { attempted.clear(); readChoices(); }),
       button('Copy all reports', copyReports),
       button('Clear', async () => {
-        await chrome.storage.local.remove([STORE_KEY, AUTOFILL_REQUEST_LOG_KEY]);
-        await F.stepLog.clear();
+        await F.appLog.clear();
         storedCount = 0;
-        status = 'Stored reports, click log and request log cleared.';
+        status = 'Stored application log cleared.';
         render();
       }),
       button('Close', () => { dismissed = true; render(); }),
@@ -112,23 +102,22 @@
     lastSignature = signature;
     current = found;
     // One save at a time, so two quick changes cannot overwrite each other.
-    if (found.report.fields.length) saving = saving.then(() => save(found.report));
+    if (found.report.fields.length) saving = saving.then(() => F.appLog.page(signature, found.report));
     await saving;
     // Pages without fields (Review, Submit) still need the panel to copy the earlier reports.
-    storedCount = (await loadReports()).length;
+    storedCount = await storedSteps();
     render();
     if (AUTOFILL_AUTO_READ) scheduleAutoRead();
   };
 
   async function copyReports() {
-    // pages: what each application page held; clicks: what each Next / Submit click did (never your answers);
-    // requests: what the browser sent meanwhile (names and addresses only), matched to clicks by time
-    const reports = await loadReports();
-    const clicks = await F.stepLog.load();
-    const requests = (await chrome.storage.local.get(AUTOFILL_REQUEST_LOG_KEY))[AUTOFILL_REQUEST_LOG_KEY] || [];
+    // applications > steps > clicks: what each page held and what each click did (never your answers)
+    const applications = await F.appLog.load();
+    const steps = applications.flatMap((app) => app.steps);
+    const clicks = steps.reduce((n, step) => n + step.clicks.length, 0);
     try {
-      await navigator.clipboard.writeText(JSON.stringify({ pages: reports, clicks, requests }, null, 2));
-      status = `Copied ${reports.length} page report(s), ${clicks.length} click(s) and ${requests.length} request(s). Read before sharing.`;
+      await navigator.clipboard.writeText(JSON.stringify({ applications }, null, 2));
+      status = `Copied ${applications.length} application(s), ${steps.length} step(s) and ${clicks} click(s). Read before sharing.`;
     } catch (e) {
       status = 'Copy failed: click on the page, then try again.';
     }

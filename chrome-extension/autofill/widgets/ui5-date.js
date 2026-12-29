@@ -5,8 +5,6 @@
 // The box we fill is the outermost element that holds it (the one in the page itself).
 ((F) => {
   const INNER = 'input[aria-roledescription="Date Input"]';
-  const pad = (n) => String(n).padStart(2, '0');
-
   // The input inside an element's shadow roots, however deep the roots are nested (null if none).
   const innerOf = (host) => {
     const roots = [host.shadowRoot].filter(Boolean);
@@ -21,15 +19,8 @@
   const hosts = () => [...document.querySelectorAll('*')].filter((el) => el.shadowRoot && innerOf(el));
   const isMine = (el) => Boolean(el.shadowRoot) && Boolean(innerOf(el));
 
-  // The saved parts written in this box's own pattern. A saved month with no day is the first day
-  // of a start date and the last day of an end date (what the page already holds for your own jobs:
-  // 02/01/2025 and 01/31/2025). Gives '' when the year or month is missing.
-  const dateText = (el, { year, month, day }, isEnd) => {
-    if (!year || !month) return '';
-    const last = new Date(Number(year), Number(month), 0).getDate();
-    const when = { YYYY: year, MM: pad(month), DD: pad(day || (isEnd ? last : 1)) };
-    return (innerOf(el).getAttribute('placeholder') || AUTOFILL_UI5_DATE_PATTERN).replace(/YYYY|MM|DD/g, (part) => when[part]);
-  };
+  // The saved parts written in this box's own pattern (autofill/date-pattern.js).
+  const dateText = (el, parts, isEnd) => F.datePattern.text(innerOf(el).getAttribute('placeholder') || AUTOFILL_UI5_DATE_PATTERN, parts, isEnd);
 
   const read = (el) => F.clean(innerOf(el)?.value);
 

@@ -18,6 +18,17 @@
   const columnOf = (kind, box) => Object.keys(AUTOFILL_HISTORY[kind].boxes)
     .find((column) => AUTOFILL_HISTORY[kind].boxes[column].test(box.label));
 
+  // For platforms whose entry is one container of boxes (SuccessFactors' table, Avature's div):
+  // a box is a history box when some kind's column answers its label; a container is an entry only
+  // if it holds the first key box (employer, school) of some kind.
+  F.historyBox = {
+    isBox: (el) => Object.values(AUTOFILL_HISTORY).some((kind) => Object.values(kind.boxes).some((re) => re.test(F.labelOf(el)))),
+    isEntry: (container) => [...container.querySelectorAll('input')].some((el) => {
+      const label = F.labelOf(el);
+      return Object.values(AUTOFILL_HISTORY).some((kind) => kind.boxes[kind.key[0]].test(label));
+    }),
+  };
+
   // A block is of the kind whose first key box it has: a work block has an employer.
   const kindOf = (block) => Object.keys(AUTOFILL_HISTORY)
     .find((kind) => block.some((box) => columnOf(kind, box) === AUTOFILL_HISTORY[kind].key[0]));

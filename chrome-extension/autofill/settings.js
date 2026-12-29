@@ -21,7 +21,6 @@ const AUTOFILL_AUTO_READ = true;            // open dropdowns on their own to re
 const AUTOFILL_IDLE_MS = 1500;              // only while the user has been idle this long
 const AUTOFILL_MAX_TEXT = 2000;             // characters kept per label or choice
 const AUTOFILL_MAX_OPTIONS = 300;          // choices kept per dropdown
-const AUTOFILL_MAX_REPORTS = 40;            // page reports kept in extension storage
 const AUTOFILL_SCAN_SKIP_HOSTS = ['www.linkedin.com', 'www.indeed.com'];
 // The report also says how each kind of box is built (the page's code around it, answers removed).
 const AUTOFILL_SHAPE_LEVELS = 3;            // how far above a box that code is taken from
@@ -116,13 +115,13 @@ const AUTOFILL_STRUCT_DEPTH = 5;           // how many parents of a box are name
 const AUTOFILL_PROBLEMS_MAX = 40;          // left-for-you lines sent with it
 const AUTOFILL_DATE_PART = /^(?:(.*?)\s*)?(month|day|year)$/i;
 const AUTOFILL_DATE_NAMES = { start: /start|from/i, end: /end|to\b|graduat/i };
-const AUTOFILL_CLICK_LOG_KEY ='autofillClicks';   // extension storage: what each judged click looked like
-const AUTOFILL_MAX_CLICKS = 200;            // clicks kept in that log
-const AUTOFILL_REQUEST_LOG_KEY = 'autofillRequests';   // extension storage: what the browser sent (request-log.js)
-const AUTOFILL_MAX_REQUESTS = 1500;         // requests kept in that log
-const AUTOFILL_REQUEST_SKIP_TYPES = ['image', 'font', 'stylesheet', 'media'];   // never the application itself
-const AUTOFILL_REQUEST_FIELDS_MAX = 80;     // names of posted form fields kept per request
-const AUTOFILL_REQUEST_FLUSH_MS = 500;      // finished requests are written to storage in batches this far apart
+// The application log (app-log-store.js): application > step > click, one list in extension storage.
+const AUTOFILL_APPS_KEY = 'autofillApps';
+const AUTOFILL_MAX_APPS = 20;               // applications kept (the oldest go first)
+const AUTOFILL_MAX_APP_STEPS = 60;          // steps kept per application
+const AUTOFILL_MAX_STEP_CLICKS = 50;        // clicks kept per step
+const AUTOFILL_APP_IDLE_MS = 30 * 60 * 1000;   // a tab quiet this long starts a new application
+const AUTOFILL_OLD_LOG_KEYS = ['autofillScans', 'autofillClicks', 'autofillRequests'];   // the three lists it replaced: dropped
 const AUTOFILL_LOG_TEXT_MAX = 60;           // characters of a button's text / attribute kept in the log
 const AUTOFILL_LOG_ATTRS_MAX = 8;           // data-* attributes of a button kept in the log
 const AUTOFILL_ID_MIN_LEN = 6;              // shortest number / code taken as a possible application id
@@ -159,6 +158,15 @@ const AUTOFILL_SF_ENTRY = 'table.axial';
 const AUTOFILL_SF_ADD = 'a[role="button"].fd-link';
 const AUTOFILL_SF_SECTIONS = { school: /educat/i, work: /work|employ|experience/i };
 const AUTOFILL_UI5_DATE_PATTERN = 'MM/DD/YYYY';
+// Avature (seen on a real form): every question sits in a "fieldSpecPadder"; its title (with a trailing
+// colon and a "*" when required) is in .specTitle, or .datasetspecTitle inside a repeating entry. A date
+// is a text box in a ".DateFormField" whose placeholder is the pattern ("mm/dd/yy"); that box has no
+// <label>. A work or school entry is one div "multipleDatasetEntry_<field>_<n>"; the title text of the
+// date boxes is NOT in the scan, so which date is the start and which the end is read from the page.
+const AUTOFILL_TYPED_DATE_FIELD = '.DateFormField';
+const AUTOFILL_TYPED_DATE_TITLE = '.datasetspecTitle, .specTitle';
+const AUTOFILL_TYPED_DATE_PATTERN = /^(mm|dd|yy|yyyy)[\/.-](mm|dd|yy|yyyy)([\/.-](mm|dd|yy|yyyy))?$/i;
+const AUTOFILL_AVATURE_ENTRY = 'div[id^="multipleDatasetEntry_"]';
 // iCIMS repeats blocks. These hold facts about you (the first block is used); work and school
 // blocks are filled from your saved jobs and schools. The value names the block: "Phone type".
 const AUTOFILL_ICIMS_ENTRIES = {
@@ -177,8 +185,8 @@ const AUTOFILL_HISTORY = {
     key: ['employer', 'title'],
     boxes: {
       employer: /^(employer|company)( name)?$/i,
-      title: /^(job )?title$/i,
-      current: /^(i currently work here|current (role|job)|is this your current position\??)$/i,   // before the dates: ticking it can take "To" away
+      title: /^((job|position) )?title$/i,
+      current: /^(i currently work here|current (role|job)|is (this your )?current position\??)$/i,   // before the dates: ticking it can take "To" away
       start: /^(start date|date started|from( date)?)$/i,
       end: /^(end date|date ended|to)$/i,
       country: /^(employer )?country$/i,
@@ -196,7 +204,7 @@ const AUTOFILL_HISTORY = {
     boxes: {
       school: /^(school( or university)?|university|college|institution)$/i,
       other_school: /^other school$/i,
-      degree: /^degree$/i,
+      degree: /^(type of )?degree$/i,
       major: /^(major|field of study|area of study|discipline)$/i,
       minor: /^minor$/i,
       gpa: /^(gpa|overall result \(gpa\))$/i,

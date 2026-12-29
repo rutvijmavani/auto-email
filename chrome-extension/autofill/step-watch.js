@@ -47,8 +47,8 @@
     const sentBy = (state) => state.formSent
       || (state.before.filled.size ? F.net.sent([...state.before.filled.values()]) : F.net.anySent());
 
-    // One line in the click log: what was clicked, what changed, what was decided.
-    const logIt = (info, before, after, verdict, sent, requests) => F.stepLog.record({
+    // The click's end in the application log: what changed, what was decided.
+    const logIt = (id, info, before, after, verdict, sent, requests) => F.stepLog.end(id, {
       ...info, verdict, sent, requests, signals: F.stepSignals(before, after),
     }, [...before.filled.values()]);
 
@@ -58,12 +58,13 @@
       F.net.begin();
       const state = run;
       const click = F.describeClick(target);
+      const id = F.stepLog.begin(via, click);   // the click's place in the log is taken now, the verdict comes later
       const started = Date.now();
       // leaving the page: whoever reads the next page needs to know what we saw
       const leave = () => {
         try {
           sessionStorage.setItem(PENDING_KEY, JSON.stringify({
-            at: Date.now(), sent: sentBy(state), before: pack(state.before), via, click,
+            at: Date.now(), id, sent: sentBy(state), before: pack(state.before), via, click,
             requests: F.net.log([...state.before.filled.values()]),
           }));
         } catch (_) { /* locked frame */ }
@@ -75,7 +76,7 @@
         const sent = sentBy(state);
         const requests = F.net.log([...state.before.filled.values()]);
         const verdict = F.judgeStep(state.before, after, sent, requests);
-        logIt({ via, click, formSent: state.formSent, waitedMs: Date.now() - started, afterReload: false },
+        logIt(id, { via, click, formSent: state.formSent, waitedMs: Date.now() - started, afterReload: false },
           state.before, after, verdict, sent, requests);
         // An unsure click may still be on its way out: a plain form post waits on the server, longer than
         // the quiet time, and the page leaves afterwards. Keep listening, so the next page can judge it.
@@ -125,7 +126,7 @@
       const after = await settled();
       const requests = pending.requests || [];
       const verdict = F.judgeStep(before, after, pending.sent, requests);
-      logIt({ via: pending.via, click: pending.click, formSent: false, waitedMs: Date.now() - pending.at, afterReload: true },
+      logIt(pending.id, { via: pending.via, click: pending.click, formSent: false, waitedMs: Date.now() - pending.at, afterReload: true },
         before, after, verdict, pending.sent, requests);
       finish(verdict);
     })().catch((e) => F.log('step', `judging the click on the page before this one failed: ${F.safeText(e.message)}`, 'error'));

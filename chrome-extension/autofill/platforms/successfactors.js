@@ -3,18 +3,12 @@
 // (employer, title, dates, institution, degree...) are filled from your saved history; every other box
 // of the same table ("Type of Company", "Status") is an ordinary question. Labels end with a colon.
 ((F) => {
-  const columnsOf = (label) => Object.values(AUTOFILL_HISTORY).filter((kind) => Object.values(kind.boxes).some((re) => re.test(label)));
-  const isHistoryBox = (el) => columnsOf(F.labelOf(el)).length > 0;
+  const isHistoryBox = (el) => F.historyBox.isBox(el);
 
   // A table is an entry only if it holds an employer or an institution box.
-  const isEntry = (table) => [...table.querySelectorAll('input')].some((el) => {
-    const label = F.labelOf(el);
-    return Object.values(AUTOFILL_HISTORY).some((kind) => kind.boxes[kind.key[0]].test(label));
-  });
-
   const entryOf = (el) => {
     const table = el.closest(AUTOFILL_SF_ENTRY);
-    return table && isEntry(table) ? table : null;
+    return table && F.historyBox.isEntry(table) ? table : null;
   };
   const skips = (el) => Boolean(entryOf(el)) && isHistoryBox(el);
 
