@@ -124,13 +124,14 @@ def count_recent_failed_signins(email, minutes):
             "AND failed_at > NOW() - make_interval(mins => %s)", (email, minutes)).fetchone()["n"]
 
 
-def purge_stale_auth_rows(failed_window_minutes):
-    """Housekeeping: expired sign-ins, and failed attempts older than the lockout window (they no longer count)."""
+def purge_stale_auth_rows(failed_window_minutes, signup_window_minutes):
+    """Housekeeping: expired sign-ins, and failed attempts / sign-up attempts older than their windows (they no longer count)."""
     with get_conn() as conn:
         conn.execute("DELETE FROM auth_session WHERE expires_at <= NOW()")
         conn.execute("DELETE FROM auth_failed_signin WHERE failed_at <= NOW() - make_interval(mins => %s)",
                      (failed_window_minutes,))
-        conn.execute("DELETE FROM auth_signup_attempt WHERE attempted_at <= NOW() - INTERVAL '1 day'")
+        conn.execute("DELETE FROM auth_signup_attempt WHERE attempted_at <= NOW() - make_interval(mins => %s)",
+                     (signup_window_minutes,))
 
 
 def clear_failed_signins(email):

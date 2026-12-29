@@ -11,6 +11,7 @@ from urllib import robotparser
 from urllib.parse import unquote, urljoin, urlparse
 
 from bs4 import BeautifulSoup
+from bs4.element import Comment, Script, Stylesheet
 
 from config import (FIND_EMAIL_CONTEXT_CHARS, FIND_EMAIL_CONTEXT_LEVELS, FIND_EMAIL_MAX_BYTES,
                     FIND_EMAIL_MAX_PAGES, FIND_EMAIL_MAX_REDIRECTS, FIND_EMAIL_PAGE_WORDS,
@@ -98,6 +99,12 @@ def _reveal_cloudflare(soup) -> None:
             logger.info("unreadable protected link skipped")
 
 
+def _is_visible_text(text) -> bool:
+    """False for HTML comments and script/style content: nothing a reader sees, so not 'published'."""
+    return not isinstance(text, (Comment, Script, Stylesheet)) \
+        and not (text.parent is not None and text.parent.name in ("script", "style"))
+
+
 def emails_on_page(html: str, domain: str, name: str = "") -> list:
     """[{email, named}] for each address of the domain this page prints. named = the name is beside it."""
     soup = BeautifulSoup(html, "html.parser")
@@ -114,6 +121,8 @@ def emails_on_page(html: str, domain: str, name: str = "") -> list:
         for address in _mailto_addresses(link["href"]):
             note(address, link)
     for text in soup.find_all(string=_EMAIL):
+        if not _is_visible_text(text):
+            continue
         for match in _EMAIL.findall(text):
             note(match, text)
     return [{"email": e, "named": n} for e, n in found.items()]
@@ -123,9 +132,13 @@ def _links_worth_reading(html: str, page_url: str, host: str) -> list:
     """Same-site links whose address mentions a word such as contact, team or careers."""
     urls = []
     for a in BeautifulSoup(html, "html.parser").select("a[href]"):
-        url = urljoin(page_url, a["href"]).split("#", 1)[0]
-        parsed = urlparse(url)
-        if parsed.scheme in ("http", "https") and parsed.hostname == host \
+        try:
+            url = urljoin(page_url, a["href"]).split("#", 1)[0]
+            parsed = urlparse(url)
+            host_of_link = parsed.hostname
+        except ValueError:    # a malformed link (e.g. an unclosed [ in the host) skips only itself
+            continue
+        if parsed.scheme in ("http", "https") and host_of_link == host \
                 and any(w in parsed.path.lower() for w in FIND_EMAIL_PAGE_WORDS):
             urls.append(url)
     return urls
@@ -222,6 +235,7 @@ def find_published_emails(domain: str, name: str = "") -> FindResult:
         final, html = page
         if not _host_on_domain(urlparse(final).hostname, domain):
             logger.info("%s redirected off the company site to %s: not read", url, final)
+            result.failed.append((url, f"redirected off the company site to {final}"))
             continue    # a page of another site does not count as the company's own publication
         for hit in emails_on_page(html, domain, name):
             known = found.get(hit["email"])

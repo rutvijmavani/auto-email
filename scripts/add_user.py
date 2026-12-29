@@ -130,6 +130,10 @@ def main() -> int:
             "SELECT email FROM users WHERE id = %s", (LEGACY_OWNER_ID,)).fetchone() if legacy_pending else None
         take_legacy_id = legacy_pending and owner_taken is None
 
+        if take_legacy_id and args.user_id not in (None, LEGACY_OWNER_ID):
+            print(f"\n[ERROR] Legacy recruiter / CareerShift rows are still unowned and belong to account number "
+                  f"{LEGACY_OWNER_ID}. Create that account first (leave out --user-id), then add this one.")
+            return 1
         wanted_id = LEGACY_OWNER_ID if take_legacy_id else args.user_id
         if wanted_id is not None:
             if not take_legacy_id and c.execute("SELECT 1 FROM users WHERE id = %s", (wanted_id,)).fetchone():

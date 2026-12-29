@@ -35,7 +35,7 @@ import re
 import socket
 import sys
 import time
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timezone
 from email.utils import parsedate_to_datetime
 
 import google.auth.exceptions
@@ -303,7 +303,7 @@ def _sent_before_application(app: dict, sent: "date | None") -> bool:
     """True when the message predates the application (one day of slack for time zones): an old
     rejection or offer cannot be about an application made after it, e.g. a re-application to the same company."""
     applied = app.get("applied_date")
-    return bool(sent and applied and sent < applied - timedelta(days=1))
+    return bool(sent and applied and (applied - sent).days > 1)   # a difference, so date.min cannot overflow
 
 
 def _message_time(date_header: "str | None", internal_date_ms: "str | int | None") -> "datetime | None":

@@ -13,6 +13,7 @@
   // when the element also carries a plain type (<button type="button" role="checkbox">).
   const CONTROL_ROLES = new Set(['combobox', 'listbox', 'textbox', 'spinbutton', 'radio', 'checkbox', 'switch', 'slider']);
 
+  const GROUP_SELECTOR = 'fieldset,[role="group"],[role="radiogroup"],[data-automation-id^="formField"]';
   const BUTTON_INPUT_TYPES = new Set(['button', 'submit', 'reset', 'image']);
   const CHOICE_ROLES = new Set(['checkbox', 'radio', 'switch']);
 
@@ -88,19 +89,24 @@
       if (SKIP_TYPES.has(type) && !el.getAttribute('aria-haspopup')) return;
       const { label, from } = labelFor(el, el.getRootNode());
       const isChoice = type === 'radio' || type === 'checkbox';
-      const box = isChoice
-        ? el.closest('fieldset,[role="group"],[role="radiogroup"],[data-automation-id^="formField"]') : null;
       // A group's own name first (aria-label / aria-labelledby), then the native legend / label.
-      const group = box
-        ? (clean(box.getAttribute('aria-label')) || byIds(el.getRootNode(), box.getAttribute('aria-labelledby'))
-          || textOf(box.querySelector('legend,label')))
-        : '';
+      const nameOf = (box) => clean(box.getAttribute('aria-label')) || byIds(el.getRootNode(), box.getAttribute('aria-labelledby'))
+        || textOf(box.querySelector('legend,label'));
+      // The nearest wrapper whose name is not just the option's own label (an option wrapper holding only
+      // that label names nothing): keep climbing to the outer group, e.g. the fieldset with the question.
+      let group = '';
+      if (isChoice) {
+        for (let box = el.closest(GROUP_SELECTOR); box; box = box.parentElement && box.parentElement.closest(GROUP_SELECTOR)) {
+          const name = nameOf(box);
+          if (name && name !== label) { group = name; break; }
+        }
+      }
       fields.push({
         where,
         type,
         label,
         label_from: from,
-        group: group === label ? '' : group,
+        group,
         required: el.required || el.getAttribute('aria-required') === 'true'
           || (type === 'radio' && (el.closest('[role="radiogroup"]')?.getAttribute('aria-required') === 'true'
             || radioGroupRequired(el))),
