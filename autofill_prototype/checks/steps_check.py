@@ -6,7 +6,7 @@ clicked, and what the extension judged (and whether it saved for good) is writte
 import json
 import os
 
-from pages_check import CHROME_STUB, HERE, QUIET_MS, TIMEOUT_MS, inject, manifest_scripts
+from pages_check import HERE, QUIET_MS, TIMEOUT_MS, inject, install_chrome, manifest_scripts, stored_apps
 
 URL = "https://careers.acme.example.test/apply"
 SCENES = ["next", "review", "submit-gone", "submit-lock", "submit-note", "blocked", "vanish", "analytics", "nothing"]
@@ -43,7 +43,7 @@ def check_scene(browser, scene):
 
     page.route("**/*", serve)
     page.expose_function("__server", server)
-    page.add_init_script(CHROME_STUB)
+    install_chrome(page)
     page.add_init_script("sessionStorage.setItem('jco-fill-on', 'yes')")   # as after a click on Fill
     page.goto(URL)
     config = manifest_scripts(0)
@@ -57,7 +57,7 @@ def check_scene(browser, scene):
     drafts.clear()
     page.click("#" + scene)
     page.wait_for_timeout(QUIET_MS * 2)
-    logged = page.evaluate("() => window.__store.autofillClicks || []")
+    logged = [click for app in stored_apps(page) for step in app["steps"] for click in step["clicks"]]
     keep = ("via", "verdict", "sent", "formSent", "afterReload", "requests", "signals")   # not the times
     result = {"judged": page.evaluate("() => window.__verdicts"), "saved_for_good": True in drafts,
               "logged": [dict({k: row[k] for k in keep}, click={k: row["click"][k] for k in ("tag", "id", "text")})
@@ -99,7 +99,7 @@ def check_thanks_page(browser):
 
     page.route("**/*", serve)
     page.expose_function("__server", server)
-    page.add_init_script(CHROME_STUB)
+    install_chrome(page)
     page.add_init_script("sessionStorage.setItem('jco-fill-on', 'yes')")
     page.goto(FORM_URL)
     config = manifest_scripts(0)
@@ -188,7 +188,7 @@ def check_site_calls(browser, cases):
     """A site's rule alone: the calls it sent, and whether errors showed, decide the verdict."""
     page = browser.new_page()
     page.set_default_timeout(TIMEOUT_MS)
-    page.add_init_script(CHROME_STUB)
+    install_chrome(page)
     page.route("**/*", lambda route: route.fulfill(path=os.path.join(HERE, "pages", "steps.html"),
                                                    content_type="text/html; charset=utf-8"))
     page.goto(URL)

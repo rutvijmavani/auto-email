@@ -199,10 +199,21 @@
    ],
    "problems": [
     {
+     "evidence": {
+      "box": "button:button",
+      "boxCharsNow": 0,
+      "busy": "",
+      "emptyLookups": 0,
+      "lookups": 0,
+      "open": "",
+      "seen": null,
+      "typedChars": 0
+     },
      "label": "Country",
      "problem": "your answer \"\" was not found in the choices"
     },
     {
+     "evidence": null,
      "label": "School 2: School or University",
      "problem": "your answer \"\" was not found in the choices"
     }

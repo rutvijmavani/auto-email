@@ -172,6 +172,16 @@
    ],
    "problems": [
     {
+     "evidence": {
+      "box": "div",
+      "boxCharsNow": 0,
+      "busy": "",
+      "emptyLookups": 0,
+      "lookups": 0,
+      "open": "",
+      "seen": null,
+      "typedChars": 0
+     },
      "label": "Will you need sponsorship?",
      "problem": "your answer \"\" was not found in the choices"
     }

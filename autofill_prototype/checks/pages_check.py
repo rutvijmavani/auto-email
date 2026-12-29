@@ -22,10 +22,20 @@ CHROME_STUB = """
   const chrome = window.chrome || (window.chrome = {});
   chrome.runtime = {
     lastError: null,
+    // the application log is kept by the extension's own background code (loaded below), not by the check's server
+    onMessage: { addListener(listener) { window.__appLog = listener; } },
+    onInstalled: { addListener() {} },
     sendMessage(message, callback) {
+      if (String(message.type).startsWith('AUTOFILL_APP_')) {
+        window.__appLog(message, { tab: { id: 1, url: location.href }, frameId: 0 }, (answer) => callback && callback(answer));
+        return;
+      }
       window.__server(message).then((answer) => callback && callback(answer));
     },
   };
+  chrome.tabs = { onRemoved: { addListener() {} } };
+  let turn = Promise.resolve();
+  window._inTurn = (job) => { const done = turn.then(job); turn = done.catch(() => {}); return done; };   // as autofill/background.js
   chrome.storage = { local: {
     async get(key) { return key in store ? { [key]: structuredClone(store[key]) } : {}; },
     async set(items) { Object.assign(store, structuredClone(items)); },
@@ -74,6 +84,21 @@ VALUES = """() => {
 }"""
 
 
+def install_chrome(page):
+    """What the browser gives the extension: chrome.*, and its application log (the real background files)."""
+    # one script: the files' top-level names (AppLogTree, ...) are not shared between separate init scripts
+    files = []
+    for file in ("autofill/app-log-tree.js", "autofill/app-log-store.js"):
+        with open(os.path.join(EXTENSION, file), encoding="utf-8") as f:
+            files.append(f.read())
+    page.add_init_script("\n".join([CHROME_STUB] + files))
+
+
+def stored_apps(page):
+    """The application log as the extension keeps it: applications, their steps, their clicks."""
+    return page.evaluate("() => window.__store.autofillApps || []")
+
+
 def manifest_scripts(block):
     """The files the extension itself loads, in its order: a new widget needs no change here."""
     with open(os.path.join(EXTENSION, "manifest.json"), encoding="utf-8") as f:
@@ -100,7 +125,7 @@ def open_page(browser, name, case, server):
 
     page.route("**/*", serve)
     page.expose_function("__server", server)
-    page.add_init_script(CHROME_STUB)
+    install_chrome(page)
     page.goto(case["url"])
     return page, errors
 
@@ -208,12 +233,12 @@ def check_scan(browser, name, case):
     page, errors = open_page(browser, name, case, lambda message: {})
     scan = manifest_scripts(1)["js"]
     # as in the browser: the shared helpers come from the fill scripts, content.js is job capture
-    inject(page, ["autofill/settings.js", "autofill/base.js"]
+    inject(page, ["autofill/settings.js", "autofill/base.js", "autofill/app-log.js"]
            + [file for file in scan if file not in ("config.js", "content.js")])
     reports, last, quiet = [], None, 0
     for _ in range(TIMEOUT_MS // QUIET_MS):
         page.wait_for_timeout(QUIET_MS)
-        reports = page.evaluate("() => window.__store.autofillScans || []")
+        reports = [s["page"] for app in stored_apps(page) for s in app["steps"] if s["page"]]
         now = [r["fields"] for r in reports]
         quiet = quiet + 1 if now == last else 0
         if quiet >= SCAN_QUIET_ROUNDS:

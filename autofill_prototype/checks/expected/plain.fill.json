@@ -146,10 +146,50 @@
    ],
    "problems": [
     {
+     "evidence": {
+      "box": "select:select-one",
+      "boxCharsNow": 0,
+      "busy": "",
+      "emptyLookups": 0,
+      "lookups": 1,
+      "open": "",
+      "seen": {
+       "box": "select:select-one",
+       "boxChars": 0,
+       "busy": "",
+       "choices": [
+        {
+         "is": "",
+         "text": "None"
+        },
+        {
+         "is": "",
+         "text": "2 weeks"
+        },
+        {
+         "is": "",
+         "text": "Not applicable"
+        }
+       ],
+       "open": "",
+       "total": 3
+      },
+      "typedChars": 0
+     },
      "label": "Notice period",
      "problem": "your answer \"\" was not found in the choices"
     },
     {
+     "evidence": {
+      "box": "input:text",
+      "boxCharsNow": 0,
+      "busy": "",
+      "emptyLookups": 0,
+      "lookups": 0,
+      "open": "",
+      "seen": null,
+      "typedChars": 6
+     },
      "label": "Referral code",
      "problem": "the page cleared it after filling"
     }
