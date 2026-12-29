@@ -46,12 +46,8 @@ COL_JOB_TITLE    = 3
 COL_APPLIED_DATE = 4
 COL_USER_NAME    = 5
 
-# Maps Google Form user name values → pipeline user_id.
-# Loaded from USER_NAME_MAP env var (JSON string) so real names are never
-# committed to the repo.  Example .env entry:
-#   USER_NAME_MAP={"alice": 1, "bob": 2}
-import json as _json
-_USER_NAME_MAP: dict[str, int] = _json.loads(os.environ.get('USER_NAME_MAP', '{}'))
+# Maps Google Form user name values → pipeline user_id (config.USER_NAME_MAP, from the env).
+from config import USER_NAME_MAP as _USER_NAME_MAP
 
 
 def _get_sheet():

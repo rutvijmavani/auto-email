@@ -1,4 +1,5 @@
 """Database reads and writes for sign-in. No rules here: auth/service.py decides, this file stores."""
+from config import RESERVED_USER_IDS
 from db.connection import get_conn
 
 USER_COLUMNS = "id, email, name, role, is_active"
@@ -10,12 +11,22 @@ def find_user_by_email(email):
                             "WHERE lower(email) = lower(%s)", (email,)).fetchone()
 
 
+def _next_unreserved_id(conn):
+    """The next account number that Form Sync's USER_NAME_MAP does not name. Reserved numbers are passed over
+    (left free for the operator), so a stranger who signs up can never become the person a form name maps to."""
+    while True:
+        uid = conn.execute("SELECT nextval(pg_get_serial_sequence('users', 'id')) AS id").fetchone()["id"]
+        if uid not in RESERVED_USER_IDS:
+            return uid
+
+
 def _insert_user(conn, email, name, password_hash):
     """The new row is always a normal user. Returns the row, or None if the email is taken."""
     return conn.execute(
-        "INSERT INTO users (email, name, password_hash) SELECT %s, %s, %s "
+        "INSERT INTO users (id, email, name, password_hash) SELECT %s, %s, %s, %s "
         "WHERE NOT EXISTS (SELECT 1 FROM users WHERE lower(email) = lower(%s)) "
-        "ON CONFLICT DO NOTHING RETURNING " + USER_COLUMNS, (email, name, password_hash, email)).fetchone()
+        "ON CONFLICT DO NOTHING RETURNING " + USER_COLUMNS,
+        (_next_unreserved_id(conn), email, name, password_hash, email)).fetchone()
 
 
 def create_user(email, name, password_hash):
@@ -97,6 +108,15 @@ def record_failed_signin(email):
         conn.execute("INSERT INTO auth_failed_signin (email) VALUES (lower(%s))", (email,))
 
 
+def record_signup_attempt(minutes):
+    """Counts this sign-up and returns how many were made in the last `minutes`, this one included.
+    Written first and counted after, so concurrent requests cannot all slip under the limit."""
+    with get_conn() as conn:
+        conn.execute("INSERT INTO auth_signup_attempt DEFAULT VALUES")
+        return conn.execute("SELECT COUNT(*) AS n FROM auth_signup_attempt "
+                            "WHERE attempted_at > NOW() - make_interval(mins => %s)", (minutes,)).fetchone()["n"]
+
+
 def count_recent_failed_signins(email, minutes):
     with get_conn() as conn:
         return conn.execute(
@@ -110,6 +130,7 @@ def purge_stale_auth_rows(failed_window_minutes):
         conn.execute("DELETE FROM auth_session WHERE expires_at <= NOW()")
         conn.execute("DELETE FROM auth_failed_signin WHERE failed_at <= NOW() - make_interval(mins => %s)",
                      (failed_window_minutes,))
+        conn.execute("DELETE FROM auth_signup_attempt WHERE attempted_at <= NOW() - INTERVAL '1 day'")
 
 
 def clear_failed_signins(email):

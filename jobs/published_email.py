@@ -20,7 +20,9 @@ from logger import get_logger
 
 logger = get_logger(__name__)
 
-_EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
+# The lookbehind lets a match start only at the beginning of a run of address characters, and the local part is
+# capped at 64 (the real maximum), so a long text with no "@" is read in linear time, not once per character.
+_EMAIL = re.compile(r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
 _REDIRECTS = (301, 302, 303, 307, 308)
 _GONE = (404, 410)   # a page that is not there is an answer, not a failure
 
@@ -31,9 +33,13 @@ def decode_cloudflare(hex_text: str) -> str:
     return "".join(chr(int(hex_text[i:i + 2], 16) ^ key) for i in range(2, len(hex_text), 2))
 
 
-def _on_domain(email: str, domain: str) -> bool:
-    host = email.rsplit("@", 1)[-1].lower()
+def _host_on_domain(host: str, domain: str) -> bool:
+    host = (host or "").lower()
     return host == domain or host.endswith("." + domain)
+
+
+def _on_domain(email: str, domain: str) -> bool:
+    return _host_on_domain(email.rsplit("@", 1)[-1], domain)
 
 
 def _words(text: str) -> list:
@@ -214,6 +220,9 @@ def find_published_emails(domain: str, name: str = "") -> FindResult:
         if page is None:
             continue
         final, html = page
+        if not _host_on_domain(urlparse(final).hostname, domain):
+            logger.info("%s redirected off the company site to %s: not read", url, final)
+            continue    # a page of another site does not count as the company's own publication
         for hit in emails_on_page(html, domain, name):
             known = found.get(hit["email"])
             if known is None or (hit["named"] and not known["named"]):

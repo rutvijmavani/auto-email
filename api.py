@@ -429,10 +429,12 @@ def oauth_callback():
         return jsonify({"error": "watch setup failed — nothing was changed, retry /oauth/start"}), 500
 
     try:
-        upsert_token(user_id, gmail_email, creds.refresh_token, str(watch["historyId"]), expires_at)
+        stored = upsert_token(user_id, gmail_email, creds.refresh_token, str(watch["historyId"]), expires_at, session)
     except Exception as e:
         logger.error("oauth/callback: failed to store connection for user_id=%s: %s", user_id, e)
         return jsonify({"error": "failed to store token"}), 500
+    if not stored:   # the sign-in ended after the first check, while the token exchange and watch were running
+        return jsonify({"error": "the sign-in that started this authorization has ended"}), 400
     logger.info("oauth/callback: connected user_id=%s email=%s watch expires=%s", user_id, gmail_email, expires_at)
 
     return jsonify({"status": "authorized", "email": gmail_email})

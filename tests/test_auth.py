@@ -11,6 +11,7 @@ Runs only on the test database (tests/_db_guard.py).
 import os
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
@@ -21,7 +22,10 @@ from flask import Flask, g, jsonify  # noqa: E402
 from auth import service  # noqa: E402
 from auth.flask_guard import require_role  # noqa: E402
 from auth.passwords import hash_password, verify_password  # noqa: E402
-from config import AUTH_MAX_FAILED_SIGNINS  # noqa: E402
+from config import AUTH_MAX_FAILED_SIGNINS, AUTH_MAX_SIGNUPS  # noqa: E402
+from cryptography.fernet import Fernet  # noqa: E402
+from db.auth import find_user_by_email  # noqa: E402
+from db.gmail_tokens import upsert_token  # noqa: E402
 from db.connection import get_conn  # noqa: E402
 from db.schema import init_db  # noqa: E402
 
@@ -58,6 +62,32 @@ class TestSignUpIn(AuthCase):
         made = self.new_user()
         user = service.user_for_token(made["token"])
         self.assertEqual((user["email"], user["name"], user["role"]), ("ada@auth-test.example", "Ada", "user"))
+
+    def test_sign_ups_over_the_limit_are_refused_before_any_account_is_made(self):
+        for n in range(AUTH_MAX_SIGNUPS):
+            self.new_user("user%d@auth-test.example" % n)
+        with self.assertRaises(service.AuthError) as raised:
+            self.new_user("one-too-many@auth-test.example")
+        self.assertEqual(raised.exception.status, 429)
+        self.assertIsNone(find_user_by_email("one-too-many@auth-test.example"))
+
+    def test_sign_up_never_takes_an_account_number_the_form_map_names(self):
+        first = self.new_user("first@auth-test.example")["user"]["id"]
+        with mock.patch("db.auth.RESERVED_USER_IDS", frozenset({first + 1})):
+            second = self.new_user("second@auth-test.example")["user"]["id"]
+        self.assertEqual(second, first + 2)
+
+    def test_a_mailbox_binding_is_written_only_while_the_starting_sign_in_lives(self):
+        made = self.new_user()
+        key, uid = service.session_key(made["token"]), made["user"]["id"]
+        with mock.patch.dict(os.environ, {"GMAIL_TOKEN_ENCRYPTION_KEY": Fernet.generate_key().decode()}), \
+                mock.patch("db.gmail_tokens._fernet", None):
+            self.assertTrue(upsert_token(uid, "ada@gmail.example", "refresh", "1", "2030-01-01T00:00:00+00:00", key))
+            service.set_password("ada@auth-test.example", PASSWORD + "2")   # ends every sign-in
+            self.assertFalse(upsert_token(uid, "other@gmail.example", "refresh", "1", "2030-01-01T00:00:00+00:00", key))
+        with get_conn() as conn:
+            row = conn.execute("SELECT gmail_email FROM gmail_tokens WHERE user_id = %s", (uid,)).fetchone()
+        self.assertEqual(row["gmail_email"], "ada@gmail.example")
 
     def test_sign_in_works_with_any_letter_case_in_the_email(self):
         self.new_user()

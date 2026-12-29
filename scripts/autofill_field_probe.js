@@ -13,6 +13,9 @@
   // when the element also carries a plain type (<button type="button" role="checkbox">).
   const CONTROL_ROLES = new Set(['combobox', 'listbox', 'textbox', 'spinbutton', 'radio', 'checkbox', 'switch', 'slider']);
 
+  const BUTTON_INPUT_TYPES = new Set(['button', 'submit', 'reset', 'image']);
+  const CHOICE_ROLES = new Set(['checkbox', 'radio', 'switch']);
+
   const clean = (s) => (s || '').replace(/\s+/g, ' ').trim().slice(0, 200);
 
   // Text of an element without the controls inside it (their text can be the chosen answer).
@@ -78,7 +81,9 @@
       if (el.closest('#job-capture-overlay, #job-capture-toggle')) return;
       // An input with no type attribute is a text input; its resolved type says so (el.type).
       const role = (el.getAttribute('role') || '').toLowerCase();
-      const type = (el.tagName !== 'INPUT' && CONTROL_ROLES.has(role) ? role
+      // An <input type="button" role="checkbox"> is a custom choice, not a plain button.
+      const buttonLike = el.tagName === 'INPUT' && BUTTON_INPUT_TYPES.has((el.getAttribute('type') || '').toLowerCase());
+      const type = ((el.tagName !== 'INPUT' || (buttonLike && CHOICE_ROLES.has(role))) && CONTROL_ROLES.has(role) ? role
         : el.getAttribute('type') || role || (el.tagName === 'INPUT' ? el.type : el.tagName)).toLowerCase();
       if (SKIP_TYPES.has(type) && !el.getAttribute('aria-haspopup')) return;
       const { label, from } = labelFor(el, el.getRootNode());

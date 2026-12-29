@@ -37,3 +37,11 @@ def create_auth_tables(c):
             failed_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )""")
     c.execute("CREATE INDEX IF NOT EXISTS idx_auth_failed_email ON auth_failed_signin (email, failed_at)")
+
+    # One row per sign-up that passed the input checks: sign-up hashes a password (costly), so it is capped.
+    c.execute("""
+        CREATE TABLE IF NOT EXISTS auth_signup_attempt (
+            id          BIGSERIAL PRIMARY KEY,
+            attempted_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )""")
+    c.execute("CREATE INDEX IF NOT EXISTS idx_auth_signup_attempted ON auth_signup_attempt (attempted_at)")

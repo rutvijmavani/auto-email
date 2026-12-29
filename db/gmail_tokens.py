@@ -36,17 +36,24 @@ def _decrypt(ciphertext: str) -> str:
     return _get_fernet().decrypt(ciphertext.encode()).decode()
 
 
-def upsert_token(user_id: int, gmail_email: str, refresh_token: str, watch_id: str, watch_expires_at: str) -> None:
+def upsert_token(user_id: int, gmail_email: str, refresh_token: str, watch_id: str, watch_expires_at: str,
+                 session_key: str) -> bool:
     """Store (or replace) the OAuth refresh token for a user, together with the Gmail watch just set up for it:
     one statement, so a connection never exists without its watch (nor a watch without its connection).
+    Written only while the sign-in that started the authorization (`session_key`) still belongs to this active
+    user; that row is locked for the write, so a password reset or sign-out cannot land between the check and
+    the write. Returns False, writing nothing, when that sign-in has ended.
     The history cursor belongs to one mailbox: re-authorizing the same mailbox keeps it, connecting a
     different one clears it (and its timestamp), so the new mailbox starts its own instead of being
     compared with the old mailbox's numbers. (In an UPDATE, gmail_tokens.gmail_email is the old value.)"""
     token_enc = _encrypt(refresh_token)
     with get_conn() as conn:
-        conn.execute("""
+        written = conn.execute("""
             INSERT INTO gmail_tokens (user_id, gmail_email, refresh_token_enc, watch_id, watch_expires_at, updated_at)
-            VALUES (%s, %s, %s, %s, %s, NOW())
+            SELECT s.user_id, %s, %s, %s, %s, NOW()
+            FROM auth_session s JOIN users u ON u.id = s.user_id
+            WHERE s.token_hash = %s AND s.user_id = %s AND s.expires_at > NOW() AND u.is_active
+            FOR SHARE OF s
             ON CONFLICT (user_id) DO UPDATE
                 SET last_history_id    = CASE WHEN lower(gmail_tokens.gmail_email) = lower(EXCLUDED.gmail_email)
                                               THEN gmail_tokens.last_history_id END,
@@ -59,8 +66,12 @@ def upsert_token(user_id: int, gmail_email: str, refresh_token: str, watch_id: s
                     watch_id           = EXCLUDED.watch_id,
                     watch_expires_at   = EXCLUDED.watch_expires_at,
                     updated_at         = NOW()
-        """, (user_id, gmail_email, token_enc, watch_id, watch_expires_at))
-    logger.info("upserted gmail token for user_id=%s email=%s", user_id, gmail_email)
+        """, (gmail_email, token_enc, watch_id, watch_expires_at, session_key, user_id)).rowcount == 1
+    if written:
+        logger.info("upserted gmail token for user_id=%s email=%s", user_id, gmail_email)
+    else:
+        logger.warning("gmail token for user_id=%s not stored: the sign-in that started it has ended", user_id)
+    return written
 
 
 def update_watch(user_id: int, watch_id: str, expires_at: str, gmail_email: str) -> bool:

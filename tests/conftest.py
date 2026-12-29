@@ -65,6 +65,7 @@ _TRUNCATE_TABLES = [
     "autofill_profile",
     "autofill_resume",
     "auth_failed_signin",
+    "auth_signup_attempt",
     "auth_session",
     # Quota singletons (low risk of interference but clear them too)
     "serper_quota",

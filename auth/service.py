@@ -4,7 +4,8 @@ import re
 import secrets
 
 from config import (AUTH_EMAIL_MAX_LENGTH, AUTH_FAILED_WINDOW_MINUTES, AUTH_MAX_FAILED_SIGNINS,
-                    AUTH_PASSWORD_MIN_LENGTH, AUTH_SESSION_DAYS)
+                    AUTH_MAX_SIGNUPS, AUTH_PASSWORD_MIN_LENGTH, AUTH_SESSION_DAYS,
+                    AUTH_SIGNUP_WINDOW_MINUTES)
 from db import auth as store
 from db.schema_auth import ROLES
 
@@ -72,6 +73,10 @@ def sign_up(email, name, password):
     if not name:
         raise AuthError("Enter your name.")
     _check_password(password)
+    # Before the costly hash: the public tunnel in front of the API sets no request limit of its own.
+    store.purge_stale_auth_rows(AUTH_FAILED_WINDOW_MINUTES)
+    if store.record_signup_attempt(AUTH_SIGNUP_WINDOW_MINUTES) > AUTH_MAX_SIGNUPS:
+        raise AuthError("Too many sign-ups right now. Try again in %d minutes." % AUTH_SIGNUP_WINDOW_MINUTES, 429)
     password_hash = hash_password(password)
     token = secrets.token_urlsafe(32)
     # Account and first session in one transaction: if the session cannot be written, no account is left.

@@ -1,3 +1,4 @@
+import json
 import os
 from dotenv import load_dotenv
 
@@ -1082,6 +1083,15 @@ AUTH_SCRYPT_N = int(os.getenv("AUTH_SCRYPT_N", str(2 ** 14)))  # memory/CPU cost
 # Wrong passwords allowed for one email inside the window before sign-in is refused for the rest of it.
 AUTH_MAX_FAILED_SIGNINS = int(os.getenv("AUTH_MAX_FAILED_SIGNINS", "5"))
 AUTH_FAILED_WINDOW_MINUTES = int(os.getenv("AUTH_FAILED_WINDOW_MINUTES", "15"))
+# Sign-ups hash a password (scrypt), and the public tunnel in front of the API sets no request limit, so the
+# service caps them itself: at most AUTH_MAX_SIGNUPS per AUTH_SIGNUP_WINDOW_MINUTES for everyone together.
+# Google Form user name -> pipeline user id, from the USER_NAME_MAP env var (JSON, e.g. {"alice": 1, "bob": 3}) so
+# real names are never committed. Form Sync writes applications to the account with the mapped id, so sign-up
+# must never hand one of those ids to a stranger: they stay free until scripts/add_user.py --user-id takes them.
+USER_NAME_MAP = {str(name): int(uid) for name, uid in json.loads(os.getenv("USER_NAME_MAP", "{}")).items()}
+RESERVED_USER_IDS = frozenset(USER_NAME_MAP.values())
+AUTH_MAX_SIGNUPS =int(os.getenv("AUTH_MAX_SIGNUPS", "20"))
+AUTH_SIGNUP_WINDOW_MINUTES = int(os.getenv("AUTH_SIGNUP_WINDOW_MINUTES", "15"))
 # A pool worker that is alive but has published no heartbeat within
 # (slowest start-up seen for its type) x PROGRESS_GAP_FACTOR never finished starting
 # and is killed and replaced.  No deadline until one start-up has been observed.

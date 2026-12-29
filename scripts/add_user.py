@@ -18,6 +18,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from config import RESERVED_USER_IDS
 from logger import get_logger, init_logging
 from db.db import get_conn, init_db
 
@@ -81,7 +82,12 @@ def main() -> int:
     parser.add_argument("--confirm-existing-account", action="store_true",
                         help=f"Only to finish the legacy handoff for an account that already holds id "
                              f"{LEGACY_OWNER_ID}: confirms YOU checked that account belongs to the operator")
+    parser.add_argument("--user-id", type=int, default=None,
+                        help="Take this account number. It must be one USER_NAME_MAP names (self-service "
+                             "sign-up skips those numbers) and must still be free")
     args = parser.parse_args()
+    if args.user_id is not None and args.user_id not in RESERVED_USER_IDS:
+        parser.error(f"--user-id {args.user_id} is not named in USER_NAME_MAP; leave it out to take the next number")
     args.email = args.email.strip().lower()   # the one form sign-in also uses, so one email is one account
 
     init_db()
@@ -124,12 +130,16 @@ def main() -> int:
             "SELECT email FROM users WHERE id = %s", (LEGACY_OWNER_ID,)).fetchone() if legacy_pending else None
         take_legacy_id = legacy_pending and owner_taken is None
 
-        if take_legacy_id:
+        wanted_id = LEGACY_OWNER_ID if take_legacy_id else args.user_id
+        if wanted_id is not None:
+            if not take_legacy_id and c.execute("SELECT 1 FROM users WHERE id = %s", (wanted_id,)).fetchone():
+                print(f"\n[ERROR] Account number {wanted_id} is already taken.")
+                return 1
             row = c.execute("""
                 INSERT INTO users (id, email, name, resume_path)
                 VALUES (%s, %s, %s, %s)
                 RETURNING id
-            """, (LEGACY_OWNER_ID, args.email, args.name, args.resume_path)).fetchone()
+            """, (wanted_id, args.email, args.name, args.resume_path)).fetchone()
             c.execute("SELECT setval(pg_get_serial_sequence('users', 'id'), "
                       "GREATEST((SELECT MAX(id) FROM users), 1))")   # later sign-ups continue after it
         else:
