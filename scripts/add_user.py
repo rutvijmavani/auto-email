@@ -152,6 +152,13 @@ def main() -> int:
                 VALUES (%s, %s, %s)
                 RETURNING id
             """, (args.email, args.name, args.resume_path)).fetchone()
+            if row["id"] in RESERVED_USER_IDS:
+                # That number is for the person USER_NAME_MAP names; this user would take it by accident.
+                conn.rollback()
+                print(f"\n[ERROR] The next account number, {row['id']}, is named in USER_NAME_MAP. Nothing was created. "
+                      f"If this user is that person, run again with --user-id {row['id']}; otherwise run again as is "
+                      f"to take the number after it.")
+                return 1
         new_id = row["id"]
         logger.info("add_user: created user id=%d name=%r email=%r resume_path=%r",
                     new_id, args.name, args.email, args.resume_path)

@@ -71,6 +71,18 @@ def _addresses_in(tag) -> set:
     return found
 
 
+def _short_text(tag, limit: int):
+    """The text get_text(" ", strip=True) would give, or None once it is longer than `limit`: it stops reading
+    at that point, so a huge block (a whole page body) is not collected just to be refused."""
+    parts, size = [], 0
+    for piece in tag.stripped_strings:
+        size += len(piece) + (1 if parts else 0)
+        if size > limit:
+            return None
+        parts.append(piece)
+    return " ".join(parts)
+
+
 def _context(node) -> str:
     """The text around an address: the closest enclosing block that is still short and prints no other
     address (a block with two addresses cannot tell which of them a name belongs to)."""
@@ -79,10 +91,10 @@ def _context(node) -> str:
         return ""
     parent = node.parent
     for _ in range(FIND_EMAIL_CONTEXT_LEVELS):
-        if parent is None or len(parent.get_text(" ", strip=True)) > FIND_EMAIL_CONTEXT_CHARS \
-                or len(_addresses_in(parent)) > 1:
+        text = _short_text(parent, FIND_EMAIL_CONTEXT_CHARS) if parent is not None else None
+        if text is None or len(_addresses_in(parent)) > 1:
             break
-        best, parent = parent.get_text(" ", strip=True), parent.parent
+        best, parent = text, parent.parent
     return best
 
 
@@ -245,5 +257,8 @@ def find_published_emails(domain: str, name: str = "") -> FindResult:
         if url == site.base:
             host = urlparse(final).hostname    # the home page may sit on www. or another host of the company
         queue.extend(u for u in _links_worth_reading(html, final, host) if u not in seen)
+    unread = {u for u in queue if u not in seen}
+    if unread:   # the page limit stopped the search: "nothing found" would not be a confirmed answer
+        result.failed.append((site.base, f"stopped at {FIND_EMAIL_MAX_PAGES} pages; {len(unread)} linked page(s) not read"))
     result.emails = sorted(found.values(), key=lambda r: (not r["named"], r["email"]))
     return result

@@ -16,6 +16,8 @@
   const GROUP_SELECTOR = 'fieldset,[role="group"],[role="radiogroup"],[data-automation-id^="formField"]';
   const BUTTON_INPUT_TYPES = new Set(['button', 'submit', 'reset', 'image']);
   const CHOICE_ROLES = new Set(['checkbox', 'radio', 'switch']);
+  // Native <input> types that are plain text entry: an ARIA role on one of them (role="combobox") says what it is.
+  const TEXT_INPUT_TYPES = new Set(['', 'text', 'search', 'tel', 'url', 'email', 'number']);
 
   const clean = (s) => (s || '').replace(/\s+/g, ' ').trim().slice(0, 200);
 
@@ -84,7 +86,9 @@
       const role = (el.getAttribute('role') || '').toLowerCase();
       // An <input type="button" role="checkbox"> is a custom choice, not a plain button.
       const buttonLike = el.tagName === 'INPUT' && BUTTON_INPUT_TYPES.has((el.getAttribute('type') || '').toLowerCase());
-      const type = ((el.tagName !== 'INPUT' || (buttonLike && CHOICE_ROLES.has(role))) && CONTROL_ROLES.has(role) ? role
+      const roleNamesIt = el.tagName !== 'INPUT' || (buttonLike && CHOICE_ROLES.has(role))
+        || TEXT_INPUT_TYPES.has((el.getAttribute('type') || '').toLowerCase());
+      const type = (roleNamesIt && CONTROL_ROLES.has(role) ? role
         : el.getAttribute('type') || role || (el.tagName === 'INPUT' ? el.type : el.tagName)).toLowerCase();
       if (SKIP_TYPES.has(type) && !el.getAttribute('aria-haspopup')) return;
       const { label, from } = labelFor(el, el.getRootNode());
