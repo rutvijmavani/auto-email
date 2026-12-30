@@ -55,9 +55,14 @@ def main():
     storage = tables.FileStorage()
     store = tables.Store(storage)
     have = storage.read_links()
-    wanted = [l for l in links_from_pairs(storage.read_pairs(), store.root_of) if l not in have]
-    storage.write_links(have + list(dict.fromkeys(wanted)))
-    logger.info("%d links were there, %d added", len(have), len(set(wanted)))
+    seen = {night.pair_key(*link) for link in have}   # a pair is one link whichever way round it was stored
+    wanted = []
+    for link in links_from_pairs(storage.read_pairs(), store.root_of):
+        if night.pair_key(*link) not in seen:
+            seen.add(night.pair_key(*link))
+            wanted.append(link)
+    storage.write_links(have + wanted)
+    logger.info("%d links were there, %d added", len(have), len(wanted))
     for root, pieces in unconnected_groups(store.learned, storage.read_links()):
         logger.info("group %s is not connected by links; review by hand:", root)
         for piece in pieces:

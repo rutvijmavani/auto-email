@@ -41,8 +41,10 @@ class RequestLog(unittest.TestCase):
         self.assertEqual(len(caught.output), 1)
 
     def test_a_long_line_from_the_extension_is_cut(self):
-        text = self.lines(lambda: request_log.arrived("/log", {"where": "w", "what": "x" * 5000}))
-        self.assertLess(len(text), request_log.LOG_TEXT_MAX + 200)
+        limit = request_log.LOG_TEXT_MAX
+        text = self.lines(lambda: request_log.arrived("/log", {"where": "w", "what": "x" * (2 * limit)}))
+        self.assertIn("x" * limit, text)
+        self.assertNotIn("x" * (limit + 1), text)   # fails if the cut is removed
 
     def test_a_refused_request_is_logged(self):
         text = self.lines(lambda: request_log.refused("/fill", "example.test", "https://example.test"))

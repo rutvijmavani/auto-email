@@ -102,6 +102,9 @@ class FileStorage:
     """The CSV and JSON files. pg_storage.PostgresStorage has the same methods for the database,
     so Store (the rules about answers) does not care which one it is given."""
 
+    def __init__(self):
+        os.makedirs(DATA, exist_ok=True)   # the first write (seed wordings) needs the folder; the database has none
+
     def read_profile(self):
         return read_profile(DATA)
 
@@ -179,7 +182,10 @@ class Store:
         self.origins = self.storage.read_origins()   # where each answer came from (4.2)
         self.learned = self.storage.read_learned()
         # facts with their own name; two of them are never joined
-        self.fields = {k for k in self.profile if k not in LISTS and question_number(k) is None}
+        # (a named root with no answer yet is a fact too: two of those must not be joined either)
+        named = {k for k in [*self.profile, *(r["root"] for r in self.learned)]
+                 if k not in LISTS and question_number(k) is None}
+        self.fields = named
         if seed_wordings.apply(self.learned, lambda r: r in self.profile, lambda r: bool(self.profile.get(r))):
             self.storage.write_learned(self.learned)
         self.root_of = {}

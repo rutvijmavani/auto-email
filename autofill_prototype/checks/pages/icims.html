@@ -86,10 +86,10 @@ for (const [kind, values] of [['month', months], ['day', days]]) {
 // "Add": one more empty copy of the last work block, drawn a moment later as the real page would.
 document.getElementById('add_work').addEventListener('click', (event) => {
   event.preventDefault();
-  const rows = [...document.querySelectorAll('[data-collection="rcf3211"]')];
-  const last = rows[rows.length - 1];
-  const number = 60 + rows.length + 1;
   setTimeout(() => {
+    const rows = [...document.querySelectorAll('[data-collection="rcf3211"]')];   // read when the row is drawn
+    const last = rows[rows.length - 1];
+    const number = 60 + rows.length + 1;
     const row = last.cloneNode(true);
     row.querySelectorAll('[id], [for]').forEach((n) => ['id', 'for'].forEach((a) => {
       if (n.hasAttribute(a)) n.setAttribute(a, n.getAttribute(a).replace(/\d+_/, `${number}_`));

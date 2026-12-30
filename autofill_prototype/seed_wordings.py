@@ -47,6 +47,9 @@ def apply(learned, answered, has_value):
     answered(root): the root exists. has_value(root): the root holds an answer.
     Returns True when `learned` changed."""
     rows = {r["wording"].lower(): r for r in learned}
+    sharing = {}   # how many wordings use each root: a shared root is not moved for one wording alone
+    for r in learned:
+        sharing[r["root"]] = sharing.get(r["root"], 0) + 1
     changed = False
     for wording, root in seeds():
         if not answered(root):
@@ -57,7 +60,8 @@ def apply(learned, answered, has_value):
             learned.append(row)
             rows[wording.lower()] = row
             changed = True
-        elif row["root"] != root and QUESTION_ROOT.match(row["root"]) and not has_value(row["root"]):
+        elif (row["root"] != root and QUESTION_ROOT.match(row["root"]) and sharing[row["root"]] == 1
+              and not has_value(row["root"])):
             row["root"] = root
             changed = True
     return changed

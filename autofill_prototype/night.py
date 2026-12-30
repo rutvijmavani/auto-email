@@ -506,12 +506,13 @@ def main():
 
     after = judge(m, pairs)
     used = report(before, after, pairs, m.version)
-    model_store.save_candidate(q)   # pass or fail: the trained work is kept in the one candidate slot
+    run = model_store.save_candidate(q)   # pass or fail: the trained work is kept in the one candidate slot
     for r in todo:
         r["learned"] = model_store.CANDIDATE_STAMP
     tables.save_pair_columns(todo, "learned")
-    if used:
-        model_store.promote()   # the candidate goes live; its pairs get the model's stamp; the slot is empty
+    if used and model_store.promote(run) is None:   # the candidate goes live; its pairs get the model's stamp
+        print("another run saved over this run's candidate, so nothing was promoted; the next run decides")
+        used = False
     train_again(after, pairs)
     review_failed()  # your answers here are trained the next run
     if used:

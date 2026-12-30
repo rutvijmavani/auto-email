@@ -31,19 +31,25 @@ def _latest(profile, *names):
 
 def _words(text):
     """Lower-case words with dots dropped, so "B.S." and "BS" read the same."""
-    return set(re.findall(r"[a-z0-9]+", text.lower().replace(".", "")))
+    return re.findall(r"[a-z0-9]+", text.lower().replace(".", ""))
 
 
 def _levels():
-    return [set(level.split("|")) for level in settings.DEGREE_LEVELS.split(",") if level.strip()]
+    return [[_words(alias) for alias in level.split("|") if alias.strip()]
+            for level in settings.DEGREE_LEVELS.split(",") if level.strip()]
+
+
+def _is_level(degree, level):
+    """Whether the degree names one of the level's words; an alias of two words ("high school") is a phrase."""
+    padded = " %s " % " ".join(_words(degree))
+    return any(alias and " %s " % " ".join(alias) in padded for alias in level)
 
 
 def _highest_degree(profile):
     best, best_rank = "", -1
     for school in _entries(profile, "schools"):
         degree = _first(school, "degree")
-        words = _words(degree)
-        rank = max((i for i, level in enumerate(_levels()) if words & level), default=-1)
+        rank = max((i for i, level in enumerate(_levels()) if _is_level(degree, level)), default=-1)
         if degree and rank > best_rank:
             best, best_rank = degree, rank
     return best

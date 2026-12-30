@@ -102,6 +102,7 @@ class Matcher:
     def fill(self, company, questions):
         self.store.load()
         answers, waiting = [], []
+        asked = []   # (answer, wording): what a join later in this page may change
         for q in questions:
             text = generic(q.get("label"), company)
             if not text or SECRET.search(text):
@@ -115,6 +116,7 @@ class Matcher:
             root = self.store.root_of.get(text.lower())
             if root and self.store.value(root):
                 answers.append({"id": q["id"], "value": self.store.value(root), "root": root, "how": "stored"})
+                asked.append((answers[-1], text))
             else:
                 waiting.append((q["id"], text))
         # one model call for the whole page
@@ -146,9 +148,23 @@ class Matcher:
             value = self.store.value(root) if best else ""
             answers.append({"id": field, "value": value, "root": root if value else "",
                             "how": "matched: %s (%.2f)" % (best[2], best[0]) if value else "no match"})
+            asked.append((answers[-1], text))
+        self.refresh(asked)
         self.store.save_learned()
         write_pairs(pair_rows)
         return {"answers": answers}
+
+    def refresh(self, asked):
+        """A join later on the page can move a wording to another group, or blank a shared answer that two
+        stored values fought over: every answer given earlier is read again from its final group."""
+        for answer, text in asked:
+            if not answer["value"]:
+                continue
+            root = self.store.root_of[text.lower()]
+            value = self.store.value(root)
+            if (value, root) != (answer["value"], answer["root"]):
+                answer.update(value=value, root=root if value else "",
+                              how=answer["how"] if value else "no match: joined answers differ")
 
     def implies(self, pairs):
         scores = np.exp(np.array(self.nli.predict(pairs, batch_size=8, show_progress_bar=False)))
@@ -156,6 +172,7 @@ class Matcher:
 
     def pick(self, company, body):
         """Which of the list's choices means the stored answer."""
+        self.store.load()   # the saved state may have been edited since the last fill
         option, method = choose(generic(body.get("label"), company), clean(body.get("value")),
                                 body.get("root") or "", body.get("options") or [], self.implies,
                                 self.store.value("state"))

@@ -25,8 +25,8 @@ def import_files(files, database, check=True):
     Returns how many profile answers, wordings, links and pairs each side has afterwards."""
     profile, learned, pairs = files.read_profile(), files.read_learned(), files.read_pairs()
     links = files.read_links()
-    database.write_profile(profile)
-    database.write_learned(learned)  # the wordings first: a pair points at two of them
+    database.write_learned(learned)  # the wordings first: an answer's origin and a pair point at wordings
+    database.write_profile(profile, files.read_origins())  # each answer keeps where it came from (4.2)
     database.write_links(links)  # the links too: the data on the PC must keep who was joined to whom
     database.write_pairs(pairs)
     counts = {"answers": (len(profile), len(database.read_profile())),

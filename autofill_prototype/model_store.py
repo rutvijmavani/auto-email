@@ -15,7 +15,7 @@ puts the stamps back so the next run learns the pairs again.
 """
 import os
 import shutil
-import time
+import uuid
 
 import tables
 
@@ -24,10 +24,19 @@ PREVIOUS = LIVE + ".previous"
 CANDIDATE = LIVE + ".candidate"
 CANDIDATE_STAMP = "candidate"
 STAMP_FILE = "stamp.txt"
+RUN_FILE = "run.txt"   # inside the candidate: which night.py run saved it
 
 
 def has(folder):
     return os.path.isdir(folder)
+
+
+def stamp_of_run(folder):
+    try:
+        with open(os.path.join(folder, RUN_FILE), encoding="utf-8") as f:
+            return f.read().strip()
+    except OSError:
+        return ""
 
 
 def stamp_of(folder):
@@ -40,7 +49,16 @@ def stamp_of(folder):
 
 
 def new_stamp():
-    return time.strftime("trained %Y-%m-%d %H:%M")
+    """One per promotion; the same text goes in stamp.txt and in the pairs, so going back clears only its own."""
+    return "trained %s" % uuid.uuid4().hex[:12]
+
+
+def remove(folder):
+    """Deletes a model folder. One that is already gone is fine; one that cannot be deleted is an error."""
+    try:
+        shutil.rmtree(folder)
+    except FileNotFoundError:
+        pass
 
 
 def restamp(old, new):
@@ -63,26 +81,44 @@ def clear_all_stamps():
     return len(changed)
 
 
+def clear_live_stamps():
+    """Every pair a live model learned goes back to "not learned"; the candidate's marks stay."""
+    changed = [r for r in tables.read_pairs() if r.get("learned") and r["learned"] != CANDIDATE_STAMP]
+    for r in changed:
+        r["learned"] = ""
+    if changed:
+        tables.save_pair_columns(changed, "learned")
+    return len(changed)
+
+
 def heal():
     """Stamps must match the folders: a pair a deleted model had learned is learned again next run."""
     if not has(CANDIDATE):
         restamp(CANDIDATE_STAMP, "")
     if not has(LIVE):
-        clear_all_stamps()
+        clear_live_stamps()
 
 
 def save_candidate(model):
-    """The candidate slot now holds `model`; whatever was there is gone."""
+    """The candidate slot now holds `model`; whatever was there is gone. Returns this save's run id, which
+    promote() asks for, so a run can only promote the candidate it saved itself."""
     tmp = CANDIDATE + ".new"
     shutil.rmtree(tmp, ignore_errors=True)
     model.save_pretrained(tmp)
+    run = uuid.uuid4().hex
+    with open(os.path.join(tmp, RUN_FILE), "w", encoding="utf-8") as f:
+        f.write(run)
     shutil.rmtree(CANDIDATE, ignore_errors=True)
     os.replace(tmp, CANDIDATE)
+    return run
 
 
-def promote():
+def promote(run=None):
     """The candidate becomes live, the old live becomes "previous", and the slot is empty.
-    Its pairs get the new stamp. Returns the stamp."""
+    Its pairs get the new stamp. Returns the stamp, or None when `run` is given and the slot no longer holds
+    that run's candidate (another night.py run saved over it)."""
+    if run is not None and stamp_of_run(CANDIDATE) != run:
+        return None
     stamp = new_stamp()
     with open(os.path.join(CANDIDATE, STAMP_FILE), "w", encoding="utf-8") as f:
         f.write(stamp)
@@ -95,7 +131,7 @@ def promote():
 
 
 def drop_candidate():
-    shutil.rmtree(CANDIDATE, ignore_errors=True)
+    remove(CANDIDATE)   # the marks are cleared only once the folder is really gone
     return restamp(CANDIDATE_STAMP, "")
 
 
@@ -115,5 +151,5 @@ def go_back():
 def start_over():
     """All models are deleted: the next run trains every labelled pair from the downloaded model."""
     for folder in (CANDIDATE, PREVIOUS, LIVE):
-        shutil.rmtree(folder, ignore_errors=True)
+        remove(folder)
     return clear_all_stamps()

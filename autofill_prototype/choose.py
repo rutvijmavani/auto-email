@@ -46,8 +46,12 @@ def in_home_state(value, options, home_state):
     A search box answers "Boston" with Boston in several states and countries; the saved state tells which.
     The state written in the answer itself ("Boston, MA") wins over the profile's."""
     city, *rest = [part.strip() for part in (value or "").split(",")]
-    wanted = place(", ".join(rest).replace(",", " - "), "state") if rest else None
-    wanted = wanted or place(home_state, "state")
+    # the state is the one component of the result that names a state ("Boston, MA, USA"); the saved state
+    # is used only when the result names none
+    named = {place(part, "state") for part in rest} - {None}
+    if len(named) > 1:
+        return None
+    wanted = next(iter(named), None) or place(home_state, "state")
     if not city or not wanted:
         return None
     found = [o for o in options if key(o.split(",")[0]) == key(city)

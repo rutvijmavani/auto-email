@@ -72,9 +72,12 @@ class LogShipper:
                     continue
         return now
 
-    def _read(self, path, offset):
-        """Whole lines after offset, at most MAX_BYTES, as (bytes, new offset)."""
+    def _read(self, path, offset, inode):
+        """Whole lines after offset, at most MAX_BYTES, as (bytes, new offset); None when the file opened is
+        not the one with this inode (it was rotated since it was looked up), so nothing is read or saved."""
         with open(path, "rb") as f:
+            if os.fstat(f.fileno()).st_ino != inode:
+                return None
             f.seek(offset)
             chunk = f.read(settings.MAX_BYTES)
             end = chunk.rfind(b"\n") + 1   # a line still being written is left for the next round
@@ -114,7 +117,10 @@ class LogShipper:
             return True
         if os.path.getsize(path) < offset:   # the file was emptied: start over
             offset = 0
-        body, new_offset = self._read(path, offset)
+        read = self._read(path, offset, inode)
+        if read is None:   # rotated between the look-up and the open: the next round looks again
+            return False
+        body, new_offset = read
         if not body:
             if new_offset != offset:   # a record that cannot be sent was skipped
                 self._save(inode, new_offset)

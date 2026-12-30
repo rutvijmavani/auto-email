@@ -30,6 +30,9 @@ class DerivedValues(unittest.TestCase):
     def test_dots_and_case_do_not_matter(self):
         self.assertEqual(derived.compute({"schools": [{"degree": "b.s."}, {"degree": "High School"}]})
                          ["derived_highest_degree"], "b.s.")
+        # a degree that is only "High School" still counts (two words, one alias)
+        self.assertEqual(derived.compute({"schools": [{"degree": "High School"}]})["derived_highest_degree"],
+                         "High School")
 
     def test_no_lists_gives_blank_and_zero(self):
         got = derived.compute({})

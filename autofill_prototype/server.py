@@ -14,6 +14,7 @@ from company_model import CompanyReader
 from company_pick import choose, tally
 from company_settings import VERSION as COMPANY_MODEL_VERSION
 import request_log
+import request_shape
 from history import read_history
 import log_ship
 from logger import LOG_DIR, init_logging
@@ -77,7 +78,14 @@ class Handler(BaseHTTPRequestHandler):
             request_log.refused(self.path, self.headers.get("Host"), self.headers.get("Origin"))
             return self.reply(403, {"error": "not allowed"})
         try:
-            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))))
+            try:
+                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))))
+            except ValueError:
+                body = None
+            wrong = request_shape.problem(self.path, body)
+            if wrong:   # said before anything uses the body
+                request_log.failed(self.path, ValueError(wrong))
+                return self.reply(400, {"error": wrong})
             started = time.time()
             request_log.arrived(self.path, body)
             result = self.run(body)

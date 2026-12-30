@@ -19,6 +19,7 @@ class CompanyReader:
         self.lock = threading.Lock()   # one page at a time, and never a read while closing
         self.process = None
         self.timer = None
+        self.generation = 0   # which idle period the running timer belongs to
 
     def _start(self):
         if self.process is None or self.process.poll() is not None:
@@ -27,8 +28,10 @@ class CompanyReader:
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8", bufsize=1)
         return self.process
 
-    def _close(self):
+    def _close(self, generation):
         with self.lock:
+            if generation != self.generation:   # the worker was used again after this timer was set
+                return
             if self.process and self.process.poll() is None:
                 self.process.stdin.close()
                 self.process.wait()
@@ -37,7 +40,8 @@ class CompanyReader:
     def _restart_idle_timer(self):
         if self.timer:
             self.timer.cancel()
-        self.timer = threading.Timer(IDLE_SECONDS, self._close)
+        self.generation += 1
+        self.timer = threading.Timer(IDLE_SECONDS, self._close, args=(self.generation,))
         self.timer.daemon = True
         self.timer.start()
 

@@ -41,48 +41,82 @@ class PostgresStorage:
     # ------------------------------------------------------------------ profile
     # The column holds the layout of 11.4: {"7": {"value": "No", "previous": "Yes", "written_by": 58}, "jobs": [...]}.
     # Store works with the plain answers and the origins ({root: {"previous", "written_by": wording text}}).
+    def _read_column_in(self, conn):
+        row = conn.execute("SELECT profile FROM autofill_profile WHERE user_id = %s", (self.user_id,)).fetchone()
+        return row["profile"] if row else {}
+
     def _read_column(self):
         with get_conn() as conn:
-            row = conn.execute("SELECT profile FROM autofill_profile WHERE user_id = %s", (self.user_id,)).fetchone()
-        return row["profile"] if row else {}
+            return self._read_column_in(conn)
 
     def read_profile(self):
         return {k: (v.get("value", "") if isinstance(v, dict) else v) for k, v in self._read_column().items()}
 
-    def read_origins(self):
-        with get_conn() as conn:
-            texts = {r["wording_id"]: r["text"] for r in conn.execute("SELECT wording_id, text FROM autofill_wording")}
+    @staticmethod
+    def _origins_in(conn, column):
+        texts = {r["wording_id"]: r["text"] for r in conn.execute("SELECT wording_id, text FROM autofill_wording")}
         origins = {}
-        for root, v in self._read_column().items():
+        for root, v in column.items():
             if isinstance(v, dict) and v.get("written_by") in texts:
                 origins[root] = {"written_by": texts[v["written_by"]], **({"previous": v["previous"]} if v.get("previous") else {})}
         return origins
 
-    def write_profile(self, profile, origins=None):
-        """The version goes up only when the profile really changed (11.4)."""
-        origins = origins or {}
+    def read_origins(self):
         with get_conn() as conn:
-            ids = {r["text"]: r["wording_id"] for r in conn.execute("SELECT text, wording_id FROM autofill_wording")}
+            return self._origins_in(conn, self._read_column())
+
+    def write_profile(self, profile, origins=None):
+        """The version goes up only when the profile really changed (11.4).
+        origins=None: the caller does not know them, so an answer whose value is unchanged keeps its own."""
+        with get_conn() as conn:
+            self._write_profile(conn, profile, origins)
+
+    def merge_profile(self, changes):
+        """The profile page's save: the read, the merge and the write happen under one lock on the user's
+        row, so two saves at once cannot lose each other's answers. An answer the page changed has no origin
+        any more (a person typed it); the others keep theirs. Returns True if anything changed."""
+        with get_conn() as conn:
+            conn.execute("INSERT INTO autofill_profile (user_id, profile, version) VALUES (%s, '{}'::jsonb, 0) "
+                         "ON CONFLICT DO NOTHING", (self.user_id,))
+            column = conn.execute("SELECT profile FROM autofill_profile WHERE user_id = %s FOR UPDATE",
+                                  (self.user_id,)).fetchone()["profile"]
+            plain = {k: (v.get("value", "") if isinstance(v, dict) else v) for k, v in column.items()}
+            merged = {**plain, **changes}
+            if merged == plain:
+                return False
+            origins = self._origins_in(conn, column)
+            for key in changes:
+                if merged[key] != plain.get(key):
+                    origins.pop(key, None)
+            self._write_profile(conn, merged, origins)
+            return True
+
+    def _write_profile(self, conn, profile, origins):
+        ids = {r["text"]: r["wording_id"] for r in conn.execute("SELECT text, wording_id FROM autofill_wording")}
+        kept = {}
+        if origins is None:   # unknown: what an unchanged answer already holds stays
+            kept = {k: v for k, v in self._read_column_in(conn).items() if isinstance(v, dict)}
         column = {}
         for root, value in profile.items():
             if isinstance(value, (list, dict)):
                 column[root] = value
                 continue
+            if origins is None and kept.get(root, {}).get("value") == value:
+                column[root] = kept[root]
+                continue
             slot = {"value": value}
-            origin = origins.get(root, {})
+            origin = (origins or {}).get(root, {})
             if origin.get("previous"):
                 slot["previous"] = origin["previous"]
             if origin.get("written_by") in ids:
                 slot["written_by"] = ids[origin["written_by"]]
             column[root] = slot
-        text = json.dumps(column, ensure_ascii=False)
-        with get_conn() as conn:
-            conn.execute(
-                """INSERT INTO autofill_profile (user_id, profile, version) VALUES (%s, %s::jsonb, 1)
-                   ON CONFLICT (user_id) DO UPDATE
-                   SET profile = EXCLUDED.profile, version = autofill_profile.version + 1
-                   WHERE autofill_profile.profile IS DISTINCT FROM EXCLUDED.profile""",
-                (self.user_id, text))
+        conn.execute(
+            """INSERT INTO autofill_profile (user_id, profile, version) VALUES (%s, %s::jsonb, 1)
+               ON CONFLICT (user_id) DO UPDATE
+               SET profile = EXCLUDED.profile, version = autofill_profile.version + 1
+               WHERE autofill_profile.profile IS DISTINCT FROM EXCLUDED.profile""",
+            (self.user_id, json.dumps(column, ensure_ascii=False)))
 
     # ------------------------------------------------------------------ wordings
     def read_learned(self):
@@ -91,35 +125,46 @@ class PostgresStorage:
         return [{"wording": r["text"], "root": r["root_id"], "suspended": "yes" if r["suspended"] else ""}
                 for r in rows]
 
+    @staticmethod
+    def _next_version(conn):
+        return conn.execute(
+            "UPDATE autofill_mapping_version SET version = version + 1 WHERE id = 1 RETURNING version"
+        ).fetchone()["version"]
+
+    def _apply_suspended(self, conn, wording, suspended):
+        """Stopping or restoring a link changes what fills, so it counts as a change of the mapping (11.2)."""
+        version = self._next_version(conn)
+        conn.execute("UPDATE autofill_wording SET suspended = %s, changed_version = %s WHERE text = %s",
+                     (bool(suspended), version, wording))
+        conn.execute(
+            """UPDATE autofill_link SET status = %s
+               WHERE new_wording_id = (SELECT wording_id FROM autofill_wording WHERE text = %s)""",
+            ("suspended" if suspended else "in use", wording))
+
     def write_learned(self, rows):
-        """New wordings are added without a new mapping version. A wording whose root changed gets the
-        next version, and the version goes up once, in the same transaction (11.2)."""
+        """New wordings are added (with their suspended flag) without a new mapping version. A wording whose root
+        changed gets the next version, once for all of them, in the same transaction (11.2). A row that carries a
+        suspended flag different from the stored one changes it like set_suspended does; a row without the key
+        leaves the flag alone."""
         with get_conn() as conn:
-            current = {r["text"]: r["root_id"] for r in
-                       conn.execute("SELECT text, root_id FROM autofill_wording").fetchall()}
-            added = [(r["wording"], r["root"]) for r in rows if r["wording"] not in current]
-            moved = [r for r in rows if r["wording"] in current and current[r["wording"]] != r["root"]]
+            current = {r["text"]: (r["root_id"], bool(r["suspended"])) for r in
+                       conn.execute("SELECT text, root_id, suspended FROM autofill_wording").fetchall()}
+            added = [(r["wording"], r["root"], bool(r.get("suspended"))) for r in rows if r["wording"] not in current]
+            moved = [r for r in rows if r["wording"] in current and current[r["wording"]][0] != r["root"]]
+            flagged = [r for r in rows if r["wording"] in current and "suspended" in r
+                       and bool(r["suspended"]) != current[r["wording"]][1]]
             if added:
-                conn.executemany("INSERT INTO autofill_wording (text, root_id) VALUES (%s, %s)", added)
+                conn.executemany("INSERT INTO autofill_wording (text, root_id, suspended) VALUES (%s, %s, %s)", added)
             if moved:
-                version = conn.execute(
-                    "UPDATE autofill_mapping_version SET version = version + 1 WHERE id = 1 RETURNING version"
-                ).fetchone()["version"]
+                version = self._next_version(conn)
                 conn.executemany("UPDATE autofill_wording SET root_id = %s, changed_version = %s WHERE text = %s",
                                  [(r["root"], version, r["wording"]) for r in moved])
+            for r in flagged:
+                self._apply_suspended(conn, r["wording"], r["suspended"])
 
     def set_suspended(self, wording, suspended):
-        """Stopping or restoring a link changes what fills, so it counts as a change of the mapping (11.2)."""
         with get_conn() as conn:
-            version = conn.execute(
-                "UPDATE autofill_mapping_version SET version = version + 1 WHERE id = 1 RETURNING version"
-            ).fetchone()["version"]
-            conn.execute("UPDATE autofill_wording SET suspended = %s, changed_version = %s WHERE text = %s",
-                         (bool(suspended), version, wording))
-            conn.execute(
-                """UPDATE autofill_link SET status = %s
-                   WHERE new_wording_id = (SELECT wording_id FROM autofill_wording WHERE text = %s)""",
-                ("suspended" if suspended else "in use", wording))
+            self._apply_suspended(conn, wording, suspended)
 
     # ------------------------------------------------------------------ links (11.3)
     def add_link(self, new, saved):

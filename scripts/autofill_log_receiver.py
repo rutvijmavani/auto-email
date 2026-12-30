@@ -12,6 +12,7 @@ Run:  python scripts/autofill_log_receiver.py     (systemd: autofill-log-receive
 import ipaddress
 import json
 import logging
+import socket
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -43,7 +44,8 @@ def parse_line(raw, max_chars):
         record = json.loads(raw)
     except ValueError:
         return None
-    if not isinstance(record, dict) or record.get("level") not in LEVELS or not isinstance(record.get("msg"), str):
+    if (not isinstance(record, dict) or not isinstance(record.get("level"), str) or record["level"] not in LEVELS
+            or not isinstance(record.get("msg"), str)):
         return None
     text = "[pc %s %s] %s" % (record.get("time", "?"), record.get("logger", "?"), record["msg"])
     for key in ("exc", "stack"):   # the traceback, or the call stack the logger adds to warnings
@@ -55,7 +57,8 @@ def parse_line(raw, max_chars):
 def write_lines(body, max_chars):
     """Writes each valid line to this VM's log; returns (written, dropped)."""
     written = dropped = 0
-    for raw in body.decode("utf-8", "replace").splitlines():
+    for segment in body.split(b"\n"):   # only a newline ends a record (a message may hold other line separators)
+        raw = segment.decode("utf-8", "replace")
         if not raw.strip():
             continue
         parsed = parse_line(raw, max_chars)
@@ -67,7 +70,18 @@ def write_lines(body, max_chars):
     return written, dropped
 
 
+class Server(ThreadingHTTPServer):
+    """The same server on an IPv6 address when the host is one (::1)."""
+
+    def __init__(self, address, handler):
+        if ":" in address[0]:
+            self.address_family = socket.AF_INET6
+        super().__init__(address, handler)
+
+
 class Handler(BaseHTTPRequestHandler):
+    timeout = config.AUTOFILL_LOG_RECEIVER_TIMEOUT_S   # a stalled sender ends its own connection, not a thread forever
+
     def reply(self, code, body):
         data = json.dumps(body).encode()
         self.send_response(code)
@@ -98,11 +112,14 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     init_logging("autofill_pc_server")
     host = config.AUTOFILL_LOG_RECEIVER_HOST
+    if not host:   # opt-in: with no address set the service ends cleanly, so systemd does not restart it
+        logger.info("AUTOFILL_LOG_RECEIVER_HOST is not set: the log receiver is off")
+        return 0
     if not private_address(host):
         logger.error("AUTOFILL_LOG_RECEIVER_HOST=%r is not a loopback or Tailscale address: not starting", host)
         return 1
     logger.info("receiving the PC server's log lines on http://%s:%d%s", host, config.AUTOFILL_LOG_RECEIVER_PORT, PATH)
-    ThreadingHTTPServer((host, config.AUTOFILL_LOG_RECEIVER_PORT), Handler).serve_forever()
+    Server((host, config.AUTOFILL_LOG_RECEIVER_PORT), Handler).serve_forever()
     return 0
 
 
