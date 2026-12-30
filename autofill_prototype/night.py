@@ -188,9 +188,7 @@ def review_suspended():
         if not answer:
             continue
         verdict = "same" if answer == "s" else "different"
-        print("  " + monitor.decide(store, e["wording"], verdict))
-        if verdict == "different":
-            monitor.train_not_same(store, e["wording"])
+        print("  " + monitor.decide(store, e["wording"], verdict))   # a "different" also trains the pairs as not same
 
 
 def settle(store, a, b, verdict):
@@ -218,7 +216,7 @@ def judged_same(row, apart):
     disagree. A pair you answered "different" (its key is in `apart`) is never joined."""
     if pair_key(row["new"], row["saved"]) in apart:
         return False
-    return row.get("admin") == "same" or (quora_verdict(row) == "same" and row.get("gemma") != "different")
+    return row.get("admin") == "same" or (quora_verdict(row) == "same" and row.get("gemma") in ("", None, "same"))
 
 
 def join_judged_same():
@@ -227,7 +225,7 @@ def join_judged_same():
     disagrees on that still waits for you, and a suspended wording are left alone. Two different saved
     answers merge as they do when filling: the shared answer goes blank and you answer once."""
     store, rows = tables.Store(), tables.read_pairs()
-    apart = {pair_key(r["new"], r["saved"]) for r in rows if r.get("admin") == "different"}
+    apart = tables.rejected_pairs(rows)
     joined = 0
     for r in rows:
         if not judged_same(r, apart) or {r["new"].lower(), r["saved"].lower()} & store.suspended:
@@ -265,9 +263,7 @@ def failed_waiting(failed, rows):
             and not first_of(pair_rows(rows, f["a"], f["b"]), "admin")]
 
 
-def pair_key(a, b):
-    """One key for a pair of questions, whichever order they were judged in."""
-    return frozenset((a.lower(), b.lower()))
+pair_key = tables.pair_key
 
 
 def mismatch_waiting(rows):

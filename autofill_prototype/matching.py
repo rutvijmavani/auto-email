@@ -16,7 +16,7 @@ from vector_search import make_index  # noqa: E402
 from choose import choose  # noqa: E402
 from request_log import logger  # noqa: E402
 import model_store  # noqa: E402
-from tables import Store, clean, read_pairs, same_value, write_pairs  # noqa: E402
+from tables import Store, clean, pair_key, read_pairs, rejected_pairs, same_value, write_pairs  # noqa: E402
 
 MODELS = os.environ.get("AUTOFILL_MODEL_DIR", os.path.join(os.path.expanduser("~"), "autofill-runtime", "models"))
 QUORA = os.environ.get("AUTOFILL_QUORA", "m_quora_2b")
@@ -122,12 +122,13 @@ class Matcher:
         scores = self.scores([(text, saved) for (_, text), cands in zip(waiting, candidates) for _, saved in cands])
         pair_rows = read_pairs()
         known = {(r["new"], r["saved"]) for r in pair_rows}
+        apart = rejected_pairs(pair_rows)   # the admin said "different": never picked, never joined
         at = 0
         for (field, text), cands in zip(waiting, candidates):
             mine = scores[at:at + len(cands)]
             at += len(cands)
             good = [(min(s), root, saved) for (root, saved), s in zip(cands, mine)
-                    if s[1] is not None and min(s) >= THRESHOLD]
+                    if s[1] is not None and min(s) >= THRESHOLD and pair_key(text, saved) not in apart]
             best = max(good) if good else None
             for (root, saved), s in zip(cands, mine):
                 if (text, saved) not in known:
@@ -140,9 +141,7 @@ class Matcher:
             if text.lower() not in self.store.root_of:
                 self.store.add(text)
             # Quora said "same": they share one answer from now on, whether or not the user keeps the prefill
-            for _, root, saved in good:
-                if saved.lower() not in self.store.suspended:
-                    self.store.join(text, saved)
+            self.store.join_all(text, [saved for _, _, saved in good if saved.lower() not in self.store.suspended])
             root = self.store.root_of[text.lower()]
             value = self.store.value(root) if best else ""
             answers.append({"id": field, "value": value, "root": root if value else "",

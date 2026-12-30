@@ -78,7 +78,18 @@ def same_value(shown, stored):
     digits = [re.sub(r"\D", "", x) for x in (a, b)]
     if len(digits[1]) >= 7 and not re.search(r"[a-z]", a + b):
         return digits[0].endswith(digits[1]) or digits[1].endswith(digits[0])
-    return a.startswith(b)
+    # a longer dropdown option starts with the stored text and goes on at a word boundary ("10" is not "1")
+    return a.startswith(b) and (len(a) == len(b) or not (b[-1].isalnum() and a[len(b)].isalnum()))
+
+
+def pair_key(a, b):
+    """One key for a pair of questions, whichever order they were judged in."""
+    return frozenset((a.lower(), b.lower()))
+
+
+def rejected_pairs(rows):
+    """The keys of the pairs the admin answered "different": they are never joined."""
+    return {pair_key(r["new"], r["saved"]) for r in rows if r.get("admin") == "different"}
 
 
 def question_number(root):
@@ -209,11 +220,13 @@ class Store:
         self.texts[wording.lower()] = wording
         return root
 
-    def set_value(self, root, value, wording=None):
+    def set_value(self, root, value, wording=None, origin=None):
         """A field keeps its name when emptied; a question without an answer is not listed.
         wording = the question the user answered it through: the answer remembers it, and the value it
         replaced, so a later split can give the old group its value back (4.2). Without a wording
-        (profile page, join, restore) nothing is remembered.
+        (profile page, join, restore) nothing is remembered, unless the answer moves with its own origin.
+        The same wording writing again keeps its first "previous": a split gives back the answer from before
+        that wording first wrote.
         A derived value is not saved: it is fixed in the list on the profile page (4.2)."""
         if derived.is_derived(root):
             return
@@ -223,7 +236,11 @@ class Store:
         elif self.profile.pop(root, None) is None:
             return
         if wording and value:
-            self.origins[root] = {"written_by": wording, **({"previous": old} if old else {})}
+            earlier = self.origins.get(root, {})
+            previous = earlier.get("previous", "") if earlier.get("written_by") == wording else old
+            self.origins[root] = {"written_by": wording, **({"previous": previous} if previous else {})}
+        elif origin and value:
+            self.origins[root] = dict(origin)
         else:
             self.origins.pop(root, None)
         self.storage.write_profile(self.profile, self.origins)
@@ -241,15 +258,29 @@ class Store:
         keep, drop = (rb, ra) if rb in self.fields else (ra, rb)
         va, vb = self.value(keep), self.value(drop)
         clash = bool(va and vb) and not same_value(va, vb)
+        # The surviving answer is saved first, with the origin it came from, then the wordings move, and only
+        # then is the dropped answer cleared: a failure in between never loses an answer.
+        self.set_value(keep, "" if clash else va or vb, origin=None if clash else self.origins.get(keep if va else drop))
         for r in self.learned:
             if r["root"] == drop:
                 r["root"] = keep
                 self.root_of[r["wording"].lower()] = keep
-        self.set_value(drop, "")
-        self.set_value(keep, "" if clash else va or vb)
         self.save_learned()
+        self.set_value(drop, "")
         self.storage.add_link(a, b)
         return "joined" + ("; the two stored answers differ, so it is blank until you answer again" if clash else "")
+
+    def join_all(self, wording, others):
+        """Joins the wording to each of the others. When their stored answers conflict, the shared answer stays
+        blank whatever the order of the joins (after one clash the answer is blank, and a later join would fill it)."""
+        roots = dict.fromkeys(self.root_of.get(w.lower()) for w in [wording, *others])
+        values = [v for v in (self.value(r) for r in roots if r) if v]
+        clash = any(not (same_value(x, y) or same_value(y, x)) for x in values for y in values)
+        for other in others:
+            self.join(wording, other)
+        root = self.root_of[wording.lower()]
+        if clash and all(self.root_of.get(o.lower()) == root for o in others):
+            self.set_value(root, "")
 
     def split(self, a, b):
         """Admin said "different" for two questions that share an answer (design 11.3): only the link

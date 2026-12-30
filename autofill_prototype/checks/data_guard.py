@@ -7,6 +7,11 @@ started by hand gets one made here. Pointing it at the real folder stops the che
 import os
 import tempfile
 
+def same_place(a, b):
+    """Whether two paths are one folder, however they are spelled (links, "..", upper or lower case)."""
+    return os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))
+
+
 REAL = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data"))
 
 if not os.environ.get("AUTOFILL_DATA_DIR"):
@@ -14,5 +19,5 @@ if not os.environ.get("AUTOFILL_DATA_DIR"):
 
 DATA = os.environ["AUTOFILL_DATA_DIR"]
 
-if os.path.abspath(DATA) == REAL:
+if same_place(DATA, REAL):
     raise SystemExit("A check must not use the real data folder (%s). Unset AUTOFILL_DATA_DIR." % REAL)

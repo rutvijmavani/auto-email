@@ -45,12 +45,14 @@ class LogShipper:
         os.replace(tmp, self.state_path)
 
     # -- what is new --------------------------------------------------------
-    def _file_with_inode(self, inode):
-        """The log, or its midnight backup (<log>.<date>), whichever still has this inode."""
+    def _backups(self):
+        """The midnight backups (<log>.<date>), oldest first."""
         folder, name = os.path.split(self.log_path)
-        candidates = [self.log_path] + sorted(
-            (os.path.join(folder, n) for n in os.listdir(folder) if n.startswith(name + ".")), reverse=True)
-        for path in candidates:
+        return sorted(os.path.join(folder, n) for n in os.listdir(folder) if n.startswith(name + "."))
+
+    def _file_with_inode(self, inode):
+        """The log, or its midnight backup, whichever still has this inode."""
+        for path in [self.log_path] + self._backups()[::-1]:
             try:
                 if os.stat(path).st_ino == inode:
                     return path
@@ -58,13 +60,41 @@ class LogShipper:
                 continue
         return None
 
+    def _inode_after(self, inode, now):
+        """The file to follow once the one with this inode is finished: the next backup in date order, so no
+        backup is skipped, else the live log. If the followed file is gone, the oldest backup that is left."""
+        followed = self._file_with_inode(inode)
+        for path in self._backups():
+            if followed is None or path > followed:
+                try:
+                    return os.stat(path).st_ino
+                except OSError:
+                    continue
+        return now
+
     def _read(self, path, offset):
         """Whole lines after offset, at most MAX_BYTES, as (bytes, new offset)."""
         with open(path, "rb") as f:
             f.seek(offset)
             chunk = f.read(settings.MAX_BYTES)
-        end = chunk.rfind(b"\n") + 1   # a line still being written is left for the next round
-        return chunk[:end], offset + end
+            end = chunk.rfind(b"\n") + 1   # a line still being written is left for the next round
+            if end or len(chunk) < settings.MAX_BYTES:
+                return chunk[:end], offset + end
+            # One record longer than a whole request cannot be sent intact (the receiver would refuse the
+            # request or drop the cut record), so it is skipped; it must not block every line after it.
+            position = offset + len(chunk)
+            while True:
+                more = f.read(settings.MAX_BYTES)
+                if not more:
+                    return b"", offset   # the end of that record is not written yet
+                newline = more.find(b"\n")
+                if newline >= 0:
+                    skipped = position + newline + 1
+                    break
+                position += len(more)
+        self.logger.warning("a log line of %d bytes is longer than one request (%d) and was not sent to the VM",
+                            skipped - offset, settings.MAX_BYTES)
+        return b"", skipped
 
     def ship_once(self):
         """Sends one batch; returns True when there may be more waiting."""
@@ -79,15 +109,18 @@ class LogShipper:
             self._save(inode, offset)
             return False
         path = self.log_path if inode == now else self._file_with_inode(inode)
-        if path is None:   # the file we followed is gone: start the new one
-            self._save(now, 0)
+        if path is None:   # the file we followed is gone: go on with the oldest one left
+            self._save(self._inode_after(inode, now), 0)
             return True
         if os.path.getsize(path) < offset:   # the file was emptied: start over
             offset = 0
         body, new_offset = self._read(path, offset)
         if not body:
-            if inode != now:   # the old file is finished: follow the new one
-                self._save(now, 0)
+            if new_offset != offset:   # a record that cannot be sent was skipped
+                self._save(inode, new_offset)
+                return True
+            if inode != now:   # the old file is finished: follow the next one
+                self._save(self._inode_after(inode, now), 0)
                 return True
             return False
         if not self._send(body):

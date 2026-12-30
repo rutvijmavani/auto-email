@@ -79,15 +79,18 @@ def decide(store, wording, verdict):
     blank answer. Either way its counts start again from zero."""
     note = "link restored"
     if verdict == "different":
+        joined = [saved for new, saved in store.storage.read_links() if new.lower() == wording.lower()]
         note = store.leave_group(wording)
+        train_not_same(store, wording, joined)   # every join the decision removes, or the night run would redo it
     store.restore(wording)
     store.storage.reset_monitor(wording)
     return note
 
 
-def train_not_same(store, wording):
-    """The pair Quora matched for this wording is trained as "not same" at the next night run."""
-    saved = store.picked_saved(wording)
+def train_not_same(store, wording, also=()):
+    """The pairs Quora matched for this wording, and the others it was joined to (also), are trained as
+    "not same" at the next night run."""
+    saved = list(dict.fromkeys(store.picked_saved(wording) + list(also)))
     pairs = [r for r in store.storage.read_pairs() if r["new"] == wording and r["saved"] in saved]
     for r in pairs:
         r["admin"], r["learned"] = "different", ""

@@ -146,10 +146,28 @@ class Unknowns:
         self.seen = self._load()
 
     def _load(self):
+        """The signatures kept. A record cut short (the server stopped while writing) is reported and left out,
+        and its line is ended, so the next record starts on a line of its own."""
         if not os.path.exists(self.path):
             return set()
+        seen, unreadable = set(), 0
         with open(self.path, encoding="utf-8") as f:
-            return {json.loads(line)["signature"] for line in f if line.strip()}
+            for line in f:
+                if not line.strip():
+                    continue
+                try:
+                    seen.add(json.loads(line)["signature"])
+                except (ValueError, KeyError, TypeError):
+                    unreadable += 1
+        if unreadable:
+            logger.warning("%d unreadable record(s) in %s were left out", unreadable, self.path)
+        with open(self.path, "rb+") as f:
+            f.seek(0, os.SEEK_END)
+            if f.tell():
+                f.seek(-1, os.SEEK_END)
+                if f.read(1) != b"\n":
+                    f.write(b"\n")
+        return seen
 
     def record(self, body):
         """Keeps a new shape and emails it; says whether it was new."""
