@@ -35,7 +35,7 @@
 
   const labelFor = (el, root) => {
     const tries = [
-      ['label', el.labels && el.labels.length ? textOf(el.labels[0]) : ''],
+      ['label', el.labels ? clean([...el.labels].map(textOf).join(' ')) : ''],
       ['aria-labelledby', byIds(root, el.getAttribute('aria-labelledby'))],
       // A dropdown button's aria-label can carry the chosen value, so it is not a label; a button that is a
       // checkbox or radio has a fixed one.

@@ -15,7 +15,7 @@ from bs4.element import Comment, Script, Stylesheet
 
 from config import (FIND_EMAIL_CONTEXT_CHARS, FIND_EMAIL_CONTEXT_LEVELS, FIND_EMAIL_MAX_BYTES,
                     FIND_EMAIL_MAX_PAGES, FIND_EMAIL_MAX_REDIRECTS, FIND_EMAIL_PAGE_WORDS,
-                    FIND_EMAIL_TIMEOUT_S, FIND_EMAIL_USER_AGENT)
+                    FIND_EMAIL_ROBOTS_TOKEN, FIND_EMAIL_TIMEOUT_S, FIND_EMAIL_USER_AGENT)
 from jobs.http_safe import make_safe_session, read_bounded_text
 from logger import get_logger
 
@@ -23,7 +23,7 @@ logger = get_logger(__name__)
 
 # The lookbehind lets a match start only at the beginning of a run of address characters, and the local part is
 # capped at 64 (the real maximum), so a long text with no "@" is read in linear time, not once per character.
-_EMAIL = re.compile(r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
+_EMAIL = re.compile(r"(?<![A-Za-z0-9._%+'!-])[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
 _REDIRECTS = (301, 302, 303, 307, 308)
 _GONE = (404, 410)   # a page that is not there is an answer, not a failure
 
@@ -50,7 +50,8 @@ def _words(text: str) -> list:
 
 def _names_person(context: str, name: str) -> bool:
     """True when every word of the name is a whole word in the text around the address."""
-    words = set(_words(context))
+    # Words of the addresses themselves do not count: "jane.doe@acme.com" is not the name "Jane Doe" printed beside it.
+    words = set(_words(_EMAIL.sub(" ", context)))
     wanted = _words(name)
     return bool(wanted) and all(w in words for w in wanted)
 
@@ -179,7 +180,7 @@ class _Site:
             except Exception as exc:    # no readable robots.txt: nothing forbids reading
                 logger.info("robots.txt not read for %s: %s", origin, exc)
                 rules.parse([])
-        return rules.can_fetch(FIND_EMAIL_USER_AGENT, url)
+        return rules.can_fetch(FIND_EMAIL_ROBOTS_TOKEN, url)   # robots.txt groups match the product token, not the whole User-Agent
 
     def _fetch(self, url: str, obey_robots: bool = True):
         """(final url, status, content type, text). Each redirect is checked against the robots.txt of the
