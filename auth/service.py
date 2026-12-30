@@ -1,4 +1,5 @@
 """The sign-in rules. Both the Flask API and Streamlit call these functions, nothing else decides who someone is."""
+import functools
 import hashlib
 import re
 import secrets
@@ -9,7 +10,7 @@ from config import (AUTH_EMAIL_MAX_LENGTH, AUTH_FAILED_WINDOW_MINUTES, AUTH_MAX_
 from db import auth as store
 from db.schema_auth import ROLES
 
-from auth.passwords import hash_password, spend_the_same_time, verify_password
+from auth.passwords import PasswordWorkBusy, hash_password, spend_the_same_time, verify_password
 
 _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
@@ -20,6 +21,17 @@ class AuthError(Exception):
     def __init__(self, message, status=400):
         super().__init__(message)
         self.status = status
+
+
+def _busy_is_429(func):
+    """Password work is capped per process (auth/passwords.py); when no slot frees up in time, answer 429."""
+    @functools.wraps(func)
+    def wrapper(*args, **kwargs):
+        try:
+            return func(*args, **kwargs)
+        except PasswordWorkBusy:
+            raise AuthError("The server is busy checking passwords. Try again in a moment.", 429) from None
+    return wrapper
 
 
 def _token_hash(token):
@@ -67,6 +79,7 @@ def _start_session(user, password_hash):
     return {"token": token, "user": _public(user)}
 
 
+@_busy_is_429
 def sign_up(email, name, password):
     """Makes a normal user (never an admin) and signs them in."""
     email, name = _clean_email(email), _text(name, "name").strip()
@@ -86,6 +99,7 @@ def sign_up(email, name, password):
     return {"token": token, "user": _public(user)}
 
 
+@_busy_is_429
 def sign_in(email, password):
     email = _clean_email(email)
     password = _text(password, "password")
@@ -150,6 +164,7 @@ def _the_one_account(email):
     return ids[0]
 
 
+@_busy_is_429
 def set_password(email, password):
     """Admin work (also how a user who existed before sign-in gets a first password). Signs them out everywhere."""
     email = _clean_email(email)

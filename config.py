@@ -1092,6 +1092,10 @@ USER_NAME_MAP = {str(name): int(uid) for name, uid in json.loads(os.getenv("USER
 RESERVED_USER_IDS = frozenset(USER_NAME_MAP.values())
 AUTH_MAX_SIGNUPS =int(os.getenv("AUTH_MAX_SIGNUPS", "20"))
 AUTH_SIGNUP_WINDOW_MINUTES = int(os.getenv("AUTH_SIGNUP_WINDOW_MINUTES", "15"))
+# Password work (scrypt) one process does at once, for sign-in too; a request that cannot get a slot within
+# AUTH_HASH_WAIT_SECONDS is answered "busy" (429). Independent of the email sent, so it cannot lock anyone out.
+AUTH_MAX_CONCURRENT_HASHES = int(os.getenv("AUTH_MAX_CONCURRENT_HASHES", "4"))
+AUTH_HASH_WAIT_SECONDS = float(os.getenv("AUTH_HASH_WAIT_SECONDS", "5"))
 # A pool worker that is alive but has published no heartbeat within
 # (slowest start-up seen for its type) x PROGRESS_GAP_FACTOR never finished starting
 # and is killed and replaced.  No deadline until one start-up has been observed.

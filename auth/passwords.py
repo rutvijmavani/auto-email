@@ -3,15 +3,29 @@ import base64
 import hashlib
 import hmac
 import secrets
+import threading
 
-from config import AUTH_SCRYPT_N
+from config import AUTH_MAX_CONCURRENT_HASHES, AUTH_HASH_WAIT_SECONDS, AUTH_SCRYPT_N
 
 _R, _P, _KEY_BYTES, _SALT_BYTES = 8, 1, 32, 16
 
+# Bounds the password work one process does at once, whoever asks and whatever email they send, so a flood of
+# sign-in or sign-up requests cannot use up the machine. It is not a per-person limit and locks nobody out.
+_slots = threading.BoundedSemaphore(AUTH_MAX_CONCURRENT_HASHES)
+
+
+class PasswordWorkBusy(Exception):
+    """Every slot for password work stayed taken for the whole wait."""
+
 
 def _derive(password, salt, n):
-    return hashlib.scrypt(password.encode("utf-8"), salt=salt, n=n, r=_R, p=_P,
-                          maxmem=128 * n * _R * 2 + 1024 * 1024, dklen=_KEY_BYTES)
+    if not _slots.acquire(timeout=AUTH_HASH_WAIT_SECONDS):
+        raise PasswordWorkBusy()
+    try:
+        return hashlib.scrypt(password.encode("utf-8"), salt=salt, n=n, r=_R, p=_P,
+                              maxmem=128 * n * _R * 2 + 1024 * 1024, dklen=_KEY_BYTES)
+    finally:
+        _slots.release()
 
 
 def hash_password(password):

@@ -89,6 +89,8 @@ def main():
         "test_db_guard", "test_adaptive_metrics",
         # Sign-in: service rules, then the Flask routes
         "test_auth", "test_auth_api",
+        # Autofill persistence and retention (test_autofill_pg_storage, test_profile wait for the prototype modules)
+        "test_autofill_check_run", "test_autofill_training",
         # Review fixes: Oracle detail reply shape, TPM wait
         "test_oracle_detail", "test_quota_tpm_wait",
     ]
