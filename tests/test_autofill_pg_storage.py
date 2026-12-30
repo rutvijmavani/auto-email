@@ -84,7 +84,8 @@ class TestSameRulesOnBothStorages(StorageCase):
         said = [store.join("Full Name", "Legal Full Name"), store.join("Location", "Current location")]
         store = tables.Store(storage)  # join works on the saved data, so read it again
         return (said, store.value(store.root_of["full name"]), store.value(store.root_of["location"]),
-                store.root_of["full name"], store.root_of["location"], sorted(store.fields))
+                store.root_of["full name"], store.root_of["location"],
+                sorted(store.fields & set(PROFILE) | {r["root"] for r in LEARNED} & store.fields))   # not the starting wordings only the database holds
 
     def test_join_gives_the_same_result(self):
         self.assertEqual(self.outcome(self.files), self.outcome(self.pg))
