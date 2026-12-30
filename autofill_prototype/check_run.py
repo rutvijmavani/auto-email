@@ -13,8 +13,9 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 
 def errors(scores, pairs, threshold):
     """(wrong fills, misses): a "same" for a pair that should differ, and a "different" for one that should be same."""
-    return (sum(s >= threshold and not same for s, (_, _, same) in zip(scores, pairs)),
-            sum(same and s < threshold for s, (_, _, same) in zip(scores, pairs)))
+    # int(): the scores are NumPy values, and the database driver cannot store a NumPy integer.
+    return (int(sum(s >= threshold and not same for s, (_, _, same) in zip(scores, pairs))),
+            int(sum(same and s < threshold for s, (_, _, same) in zip(scores, pairs))))
 
 
 def mean_change(after, before, pairs, wanted):
