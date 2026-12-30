@@ -515,6 +515,7 @@ class TestRequiredDetailKeysConsistency(unittest.TestCase):
         "jobvite":         ["_slug"],
         "taleo":           ["_base_url", "_contest_no", "_section"],
         "smartrecruiters": ["_company_slug"],
+        "oracle_hcm":      ["_detail_url"],
         "sitemap":         ["_feed_type"],
         "avature":         [],
         "phenom":          [],

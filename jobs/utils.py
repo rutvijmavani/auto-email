@@ -147,7 +147,10 @@ def build_request_kwargs(method, url, params=None, body=None,
 # TEXT HELPERS
 # ─────────────────────────────────────────
 
-def clean_html(text, max_length=8000):
+CLEAN_HTML_MAX_LENGTH = 8000
+
+
+def clean_html(text, max_length=CLEAN_HTML_MAX_LENGTH):
     """
     Strip HTML tags from text and normalize whitespace.
     Returns plain text string truncated to max_length.

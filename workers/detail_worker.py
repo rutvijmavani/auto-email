@@ -433,6 +433,8 @@ _REQUIRED_DETAIL_KEYS: dict = {
     "taleo":           ["_base_url", "_contest_no"],
     # if not job_id or not company_slug: return job
     "smartrecruiters": ["_company_slug"],
+    # if not _detail_url: return job
+    "oracle_hcm":      ["_detail_url"],
     # guard is `if not job_url` — but _base_url doubles as the
     # should_fetch_detail() gate key so we still check it here
     "icims":           ["_base_url"],

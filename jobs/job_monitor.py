@@ -55,7 +55,7 @@ from jobs.ats.fetch_report import STOP_NO_CONFIG, STOP_REQUEST_FAILED, failed, r
 from db.scan_health import SOURCE_MONITOR, record_scan
 from jobs.job_filter import (
     filter_jobs, filter_jobs_title_only, is_us_location,
-    is_fresh, make_legacy_content_hash,
+    is_fresh, make_legacy_content_hash, score_job,
 )
 from db.job_monitor import count_failed_check, parse_company_ats_key
 from config import (
@@ -117,6 +117,16 @@ _PLATFORM_SEMAPHORES = {
 # One default for unlisted platforms, shared with detail_worker and http_client
 # (SEM-DEFAULT): config.MONITOR_PLATFORM_CONCURRENCY_DEFAULT.
 _DEFAULT_SEMAPHORE = threading.Semaphore(MONITOR_PLATFORM_CONCURRENCY_DEFAULT)
+
+
+def _fetch_detail_and_rescore(fetch, job, *args):
+    """Run a detail fetch; when it changed the description, score the job again, so skills named
+    only in the full description count (stored score and digest order)."""
+    described = job.get("description")
+    job = fetch(job, *args)
+    if job.get("description") != described:
+        job["skill_score"] = score_job(job)
+    return job
 
 
 def _get_semaphore(platform):
@@ -1192,7 +1202,7 @@ def _process_company(company_row, position, total, _r=None):
             _snap_loc = job.get("location", "")
             with sem:
                 try:
-                    job = ats_module.fetch_job_detail(job)
+                    job = _fetch_detail_and_rescore(ats_module.fetch_job_detail, job)
                 except Exception as e:
                     logger.error(
                         "Workday fetch_job_detail failed %s/%s: %s — skipping",
@@ -1279,7 +1289,8 @@ def _process_company(company_row, position, total, _r=None):
             if should_fetch_detail(job, platform, config, slug_info_cached):
                 with sem:
                     try:
-                        job = ats_module.fetch_job_detail(job, slug_info_cached)
+                        job = _fetch_detail_and_rescore(
+                            ats_module.fetch_job_detail, job, slug_info_cached)
                         logger.debug(
                             "Custom detail fetched for %r/%s desc_len=%d",
                             company, job.get("job_id"),
@@ -1293,7 +1304,7 @@ def _process_company(company_row, position, total, _r=None):
         elif platform != "workday" and should_fetch_detail(job, platform, config):
             with sem:
                 try:
-                    job = ats_module.fetch_job_detail(job)
+                    job = _fetch_detail_and_rescore(ats_module.fetch_job_detail, job)
                 except Exception as e:
                     logger.error(
                         "%s fetch_job_detail failed %s/%s: %s",

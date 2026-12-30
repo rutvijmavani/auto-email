@@ -2,7 +2,7 @@
 workers/llm_client.py — Shared LLM client for email classification inference.
 
 Supports two backends selected by EMAIL_LLM_PROVIDER (config.py):
-  "gemini" — Google AI API (gemma-4-26b-it by default); no local GPU needed.
+  "gemini" — Google AI API (gemma-4-26b-a4b-it by default); no local GPU needed.
   "local"  — llama-server via OpenAI-compatible HTTP API at LLM_BASE_URL.
 
 The Gemini backend uses the same quota system as ai_full_personalizer:

@@ -487,12 +487,16 @@ that acts as a stable redirect shim — registered once in Google Console,
 never changes, and always follows the current tunnel:
 
 ```text
-User visits /oauth/start
+Signed-in user: POST /oauth/start (the account is the signed-in one) → {url} → browser goes there
     ↓
 api.py fetches GIST_CONFIG_URL → reads current api_base
     ↓
 redirect_uri = 'https://mail-oauth-redirect.rutvijmavani.workers.dev/oauth/callback'
 (stored in nonce alongside user_id)
+Callback order (2026-12-23): the nonce also names the sign-in that started it and is refused if that sign-in
+has ended (sign-out, password reset); then the Gmail watch is set up with the new credentials; only then the token
+and the watch are stored in one write (`upsert_token`). A failed watch changes nothing, so the user keeps the
+connection they had.
     ↓
 Google consent screen → redirects to Worker URL
     ↓
@@ -916,21 +920,55 @@ Gmail retains history records for approximately 7 days. If
 returns HTTP 404. The generic retry path would loop forever on a stale
 cursor that will never become valid.
 
-**Fix:** detect `HttpError` with status 404 on `history.list`, reset the
-cursor to the current notification's `history_id` (which is always fresh),
-and return `"discard"`:
+**Fix:** detect `HttpError` with status 404 on `history.list` and run the same
+recovery the daily renewal runs (`workers/gmail_recovery.reconcile_expired_cursor`),
+so it does not matter which of the two meets the 404 first:
 
 ```python
 except HttpError as exc:
     if exc.resp.status == 404:
-        logger.warning("startHistoryId expired — resetting cursor to %s", history_id)
-        update_history_id(user_id, history_id)
-        return "discard"   # missed messages unrecoverable; cursor now valid
+        logger.warning("startHistoryId expired — recovering missed mail")
+        # getProfile gives Gmail's current cursor; INBOX mail since the outage began is
+        # queued (oldest first), then the cursor moves to the current one.
+        return _recover_expired_cursor(gmail, token_row, observed_at)
     return "retry"
 ```
 
-Missed messages during the gap are unrecoverable, but the cursor is
-immediately reset so all future notifications work correctly.
+`_recover_expired_cursor` returns `"discard"` when recovery succeeded (this
+notification is finished; the recovered messages are queued separately) and
+`"retry"` when it failed (Gmail error, or the mailbox was replaced meanwhile),
+so a failed recovery is tried again instead of silently losing the gap.
+
+Recovery is bounded: it lists INBOX mail received after the outage began
+(`history_updated_at`), at most `GMAIL_RECONCILE_MAX_AGE_DAYS` (7) days back and
+`GMAIL_RECONCILE_MAX_MESSAGES` (200) messages. Mail older than that, or beyond
+that count, is not recovered. The cursor only moves after the messages are
+queued, and only forward. Only this recovery moves the cursor: the worker never
+moves it when it finishes a recovered message (one with a `msg_id`), because a
+recovery that failed part-way through queueing would otherwise lose the messages
+that were never queued.
+
+Redis writes its append-only log once a second (`appendfsync everysec`), so a
+crash could lose queued entries that Postgres had already moved the cursor past.
+Before moving the cursor, recovery therefore waits for Redis to confirm the
+entries are on disk (`WAITAOF`, **Redis 7.2 or newer with AOF on**, at most
+`GMAIL_RECOVERY_AOF_WAIT_MS`; `deploy/configure-redis.sh` refuses an older
+Redis). The pushes and the wait go out as one pipeline on one connection,
+because `WAITAOF` covers only writes made on its own connection. If it does not confirm, or AOF is off, the cursor
+stays where it was and the recovery runs again (the repeated messages are
+harmless: processing is idempotent).
+
+Every queued message carries the `user_id` that queued it and the
+`connection_no` of the account's connection to the mailbox (`gmail_tokens`: it
+goes up each time the account connects a different mailbox). The worker drops
+the message if the mailbox belongs to another account by then, or if the account
+has reconnected since, even to the same address (away and back); the cursor
+write carries `connection_no` too, so a delayed recovery cannot write a cursor
+for a retired connection. Just before the gate,
+the extraction (after the full message is fetched) and the disambiguation call,
+the worker also checks that the account still owns the mailbox, so mail from a
+replaced mailbox is not sent to the classifier. That check and the call are not one atomic step, so a
+replacement landing between them can still let one call through.
 
 ### Unmatched email duplicates on retry
 
@@ -1129,7 +1167,7 @@ cleanup.
 |---|---|---|
 | `workers/email_processor.py` | Implemented | Long-running daemon — reads Redis List, runs Qwen inference, 4-layer matching funnel, DB status update, retry/DLQ for transient failures, unmatched_emails write for 0-match |
 | `scripts/renew_gmail_watch.py` | Implemented | Daily watch renewal — checks all users' watch_expires_at, renews those within 48 hours |
-| `api.py` | Modified | Added `POST /email-push` webhook endpoint (writes to Redis List, returns 200); added `GET /oauth/start` and `GET /oauth/callback` endpoints for one-time user authorization |
+| `api.py` | Modified | Added `POST /email-push` webhook endpoint (writes to Redis List, returns 200); added `POST /oauth/start` (signed-in only) and `GET /oauth/callback` endpoints for one-time user authorization |
 | `db/schema.py` | Modified | Added `gmail_tokens` table and `unmatched_emails` table |
 | `workers/watchdog.py` | Modified | Added `pipeline-api` and `email-processor` to `check_systemd_services()`; extended `_check_dlq_health()` to cover `queue:email:dlq`; added 30-day cleanup for `unmatched_emails` |
 | `deploy/systemd/email-processor.service` | Implemented | systemd unit for the email processor daemon |
@@ -1225,7 +1263,7 @@ deployment environment:
    one authorized redirect URI:
    `https://mail-oauth-redirect.rutvijmavani.workers.dev/oauth/callback`
    This never changes — the Cloudflare Worker handles all future tunnel URL
-   changes automatically. Each user authorizes once via `/oauth/start?user_id=N`.
+   changes automatically. Each user authorizes once by signing in and calling `POST /oauth/start`.
 4. **Cloudflare Worker** — Deploy `mail-oauth-redirect` to Cloudflare Workers
    (free tier). Already live at
    `https://mail-oauth-redirect.rutvijmavani.workers.dev`. Reads `api_base`
@@ -1241,3 +1279,19 @@ deployment environment:
    wget https://huggingface.co/Qwen/Qwen3-8B-GGUF/resolve/main/Qwen3-8B-Q4_K_M.gguf \
      -O /home/opc/mail/models/Qwen3-8B-Q4_K_M.gguf
    ```
+
+### Operating notes for recovery
+
+- Watch renewal now needs Redis to confirm AOF durability whenever the catch-up
+  finds messages. If it cannot (Redis older than 7.2, AOF off, timeout), the
+  renewal for that mailbox fails and is retried on the next run; entries already
+  pushed stay queued and the next catch-up pushes them again (harmless). Check
+  that renewal succeeded (`renew_gmail_watch` log), not only that Redis and the
+  email processor are running.
+- Queued recovery work carries `connection_no`, and every write the worker makes
+  (cursor, application status, unmatched mail) is conditional on the same
+  `connection_no`. If the code is ever rolled back to a version that does not
+  know `connection_no`, that version can replace a mailbox without raising it.
+  Before rolling forward again, check `gmail_tokens` against what each account
+  has actually connected and clear any queued items for mailboxes that changed
+  (`queue:email:push`, `queue:email:push:inflight:*`).

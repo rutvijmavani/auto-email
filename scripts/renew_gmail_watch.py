@@ -27,8 +27,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from db.gmail_tokens import get_all_tokens, update_watch, update_history_id
 from logger import get_logger, init_logging
-from workers.redis_client import get_redis
-from config import REDIS_EMAIL_PUSH
+from workers.gmail_recovery import GMAIL_CALL_ERRORS, queue_durably, reconcile_expired_cursor
 
 init_logging("renew_gmail_watch")
 logger = get_logger(__name__)
@@ -51,7 +50,8 @@ def _build_gmail_service(token_row: dict):
     return build("gmail", "v1", credentials=creds, cache_discovery=False)
 
 
-def _catch_up_missed(gmail, user_id: int, last_history_id: "str | None") -> bool:
+def _catch_up_missed(gmail, user_id: int, last_history_id: "str | None",
+                     since: "datetime | None", connection_no: int) -> bool:
     """
     After renewing a watch, call history.list from last_history_id to enqueue
     any messages that arrived since the last processing cycle (gap coverage).
@@ -66,16 +66,16 @@ def _catch_up_missed(gmail, user_id: int, last_history_id: "str | None") -> bool
         logger.info("no last_history_id for user_id=%s — skipping gap catch-up", user_id)
         return True
 
+    observed_at = datetime.now(timezone.utc)   # before any cursor is read from Gmail, so it is never later than them
     try:
         profile = gmail.users().getProfile(userId="me").execute()
-    except HttpError as exc:
+    except GMAIL_CALL_ERRORS as exc:
         logger.warning("getProfile failed during catch-up user_id=%s: %s", user_id, exc)
         return False
 
     email_address = profile["emailAddress"]
 
-    import json
-    message_count = 0
+    msg_ids = []
     new_history_id = last_history_id
     page_token = None
 
@@ -88,7 +88,10 @@ def _catch_up_missed(gmail, user_id: int, last_history_id: "str | None") -> bool
                 pageToken=page_token,
             )
             resp = req.execute()
-        except HttpError as exc:
+        except GMAIL_CALL_ERRORS as exc:
+            if isinstance(exc, HttpError) and exc.resp.status == 404:   # the saved cursor is too old to replay from
+                return reconcile_expired_cursor(gmail, user_id, email_address, str(profile["historyId"]), since,
+                                                observed_at, connection_no)
             logger.warning("history.list failed during catch-up user_id=%s: %s", user_id, exc)
             return False
 
@@ -102,29 +105,30 @@ def _catch_up_missed(gmail, user_id: int, last_history_id: "str | None") -> bool
                 msg_id = added.get("message", {}).get("id")
                 if not msg_id:
                     continue
-                payload = json.dumps({
-                    "email": email_address,
-                    "history_id": new_history_id,
-                    "msg_id": msg_id,
-                })
-                get_redis().lpush(REDIS_EMAIL_PUSH, payload)
-                message_count += 1
+                msg_ids.append(msg_id)
 
         page_token = resp.get("nextPageToken")
         if not page_token:
             break
 
-    if message_count:
-        logger.info(
-            "gap catch-up: enqueued %d message(s) for user_id=%s",
-            message_count, user_id,
-        )
-
-    # Advance cursor only after all pages processed successfully
+    # Advance the cursor only after all pages were read and the messages are safely queued (on Redis's disk)
+    if not queue_durably(email_address, new_history_id, msg_ids, user_id, observed_at, connection_no):
+        logger.error("queued messages for user_id=%s are not confirmed on disk — cursor left untouched", user_id)
+        return False
+    if msg_ids:
+        logger.info("gap catch-up: enqueued %d message(s) for user_id=%s", len(msg_ids), user_id)
     try:
-        update_history_id(user_id, new_history_id)
+        written = update_history_id(user_id, new_history_id, email_address, observed_at, connection_no)
     except Exception as exc:
+        # The messages are queued, but with no saved checkpoint a later push or renewal must find the same
+        # interval again: report the catch-up as not finished so the renewal is retried (duplicates are harmless).
         logger.error("failed to update last_history_id user_id=%s: %s", user_id, exc)
+        return False
+    if not written:
+        # The mailbox was replaced meanwhile: the worker refuses the queued items of the retired connection, and
+        # the watch must not be recorded for an address that has since come back under a newer connection.
+        logger.warning("mailbox of user_id=%s was replaced during catch-up: leaving it to the new connection", user_id)
+        return False
 
     return True
 
@@ -176,7 +180,7 @@ def main() -> int:
         except google.auth.exceptions.RefreshError as exc:
             logger.error(
                 "OAuth revoked for user_id=%s email=%s — "
-                "user must re-authorize at /oauth/start?user_id=%s: %s",
+                "user_id=%s must sign in and link Gmail again (POST /oauth/start): %s",
                 user_id, gmail_email, user_id, exc,
             )
             errors += 1
@@ -185,7 +189,7 @@ def main() -> int:
             if "invalid_grant" in str(exc):
                 logger.error(
                     "OAuth revoked for user_id=%s email=%s — "
-                    "user must re-authorize at /oauth/start?user_id=%s",
+                    "user_id=%s must sign in and link Gmail again (POST /oauth/start)",
                     user_id, gmail_email, user_id,
                 )
                 errors += 1
@@ -201,7 +205,8 @@ def main() -> int:
         # Catch up on any missed emails before renewing (gap coverage).
         # If catch-up fails, skip renewal: renewing would advance the history
         # cursor past un-processed messages, losing them permanently.
-        if not _catch_up_missed(gmail, user_id, token_row.get("last_history_id")):
+        if not _catch_up_missed(gmail, user_id, token_row.get("last_history_id"), token_row.get("history_updated_at"),
+                                token_row["connection_no"]):
             logger.error(
                 "catch-up failed for user_id=%s — skipping watch renewal to avoid losing messages",
                 user_id,
@@ -218,7 +223,11 @@ def main() -> int:
             expires_ms  = int(watch["expiration"])
             new_expires = datetime.fromtimestamp(expires_ms / 1000, tz=timezone.utc).isoformat()
             new_watch_id = str(watch["historyId"])
-            update_watch(user_id, new_watch_id, new_expires)
+            if not update_watch(user_id, new_watch_id, new_expires, gmail_email):
+                logger.warning("mailbox of user_id=%s was replaced during renewal: watch not recorded "
+                               "(the new connection starts its own)", user_id)
+                errors += 1
+                continue
             logger.info(
                 "watch renewed for user_id=%s email=%s new_expires=%s",
                 user_id, gmail_email, new_expires,

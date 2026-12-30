@@ -719,6 +719,7 @@ def _build_detail_payload(
     #           forwarded solely because should_fetch_detail() gates on it.
     #
     # SmartRecruiters: guard checks job_id (base) + _company_slug. ✓
+    # Oracle HCM: guard checks _detail_url (the full-description request address). ✓
     # Sitemap:  _feed_type gate: if _feed_type=="xml" return job (skip). ✓
     # Avature/Phenom/TalentBrew/Eightfold: guard is only `if not job_url`. ✓
     PLATFORM_DETAIL_KEYS = {
@@ -727,6 +728,7 @@ def _build_detail_payload(
         "jobvite":         ["_slug"],
         "taleo":           ["_base_url", "_contest_no", "_section"],
         "smartrecruiters": ["_company_slug"],
+        "oracle_hcm":      ["_detail_url"],   # the full-description request address
         "sitemap":         ["_feed_type"],
         "avature":         [],
         "phenom":          [],
@@ -757,6 +759,7 @@ def _build_detail_payload(
         "workday":         ["_external_path", "_slug", "_wd", "_path"],
         "taleo":           ["_base_url", "_contest_no"],
         "smartrecruiters": ["_company_slug"],
+        "oracle_hcm":      ["_detail_url"],
         "icims":           ["_base_url"],
         "jobvite":         ["_slug"],
     }
