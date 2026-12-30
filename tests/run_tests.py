@@ -87,11 +87,11 @@ def main():
         "test_redis_client",
         # Test-DB safety guard + adaptive metrics snapshot
         "test_db_guard", "test_adaptive_metrics",
-        # Sign-in: service rules, then the Flask routes
-        "test_auth", "test_auth_api",
+        # Sign-in service rules. The Flask-route suites (test_auth_api, test_autofill_decision,
+        # test_autofill_fill_log) import api, which needs Redis at import time; CI has none, so run them by hand.
+        "test_auth",
         # Autofill persistence and retention (test_autofill_pg_storage, test_profile wait for the prototype modules)
         "test_autofill_check_run", "test_autofill_training",
-        "test_autofill_decision", "test_autofill_fill_log",
         # Review fixes: Oracle detail reply shape, TPM wait
         "test_oracle_detail", "test_quota_tpm_wait",
     ]
