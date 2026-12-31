@@ -1072,6 +1072,10 @@ AUTOFILL_FILL_LOG_ID_MAX = int(os.getenv("AUTOFILL_FILL_LOG_ID_MAX", "64"))
 # address `tailscale ip -4` shows) or the receiver will not start; PORT and the largest request follow.
 AUTOFILL_LOG_RECEIVER_HOST = os.getenv("AUTOFILL_LOG_RECEIVER_HOST", "")
 AUTOFILL_LOG_RECEIVER_PORT = int(os.getenv("AUTOFILL_LOG_RECEIVER_PORT", "5056"))
+AUTOFILL_LOG_RECEIVER_TIMEOUT_S = float(os.getenv("AUTOFILL_LOG_RECEIVER_TIMEOUT_S", "30"))
+AUTOFILL_LOG_RECEIVER_TOTAL_TIMEOUT_S = float(os.getenv("AUTOFILL_LOG_RECEIVER_TOTAL_TIMEOUT_S", "60"))   # a whole request, headers and body
+AUTOFILL_LOG_RECEIVER_RECENT_BATCHES = int(os.getenv("AUTOFILL_LOG_RECEIVER_RECENT_BATCHES", "1000"))   # batch ids remembered, to skip a retry
+AUTOFILL_LOG_RECEIVER_STATE_FILE = os.getenv("AUTOFILL_LOG_RECEIVER_STATE_FILE", os.path.join("logs", "autofill_receiver_state.json"))   # batch ids and half-written batches, kept over a restart
 AUTOFILL_LOG_RECEIVER_MAX_BYTES = int(os.getenv("AUTOFILL_LOG_RECEIVER_MAX_BYTES", "400000"))
 AUTOFILL_LOG_RECEIVER_MAX_MSG_CHARS = int(os.getenv("AUTOFILL_LOG_RECEIVER_MAX_MSG_CHARS", "8000"))
 

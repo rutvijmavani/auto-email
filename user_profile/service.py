@@ -19,13 +19,7 @@ def read(user_id):
 
 def save(user_id, changes):
     """Merge {key: value} into the saved profile. Returns True if anything changed."""
-    storage = PostgresStorage(user_id)
-    profile = storage.read_profile()
-    merged = {**profile, **changes}
-    if merged == profile:
-        return False
-    storage.write_profile(merged)
-    return True
+    return PostgresStorage(user_id).merge_profile(changes)   # one locked read-merge-write, origins kept
 
 
 def question_texts(roots):

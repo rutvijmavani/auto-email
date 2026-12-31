@@ -84,7 +84,8 @@ class TestSameRulesOnBothStorages(StorageCase):
         said = [store.join("Full Name", "Legal Full Name"), store.join("Location", "Current location")]
         store = tables.Store(storage)  # join works on the saved data, so read it again
         return (said, store.value(store.root_of["full name"]), store.value(store.root_of["location"]),
-                store.root_of["full name"], store.root_of["location"], sorted(store.fields))
+                store.root_of["full name"], store.root_of["location"],
+                sorted(store.fields & set(PROFILE) | {r["root"] for r in LEARNED} & store.fields))   # not the starting wordings only the database holds
 
     def test_join_gives_the_same_result(self):
         self.assertEqual(self.outcome(self.files), self.outcome(self.pg))
@@ -371,6 +372,12 @@ class TestPostgresVectors(StorageCase):
         self.pg.save_vectors(self.vectors())
         self.assertEqual(self.pg.nearest([1.0, 0.05, 0.0], 3, "North"), ["Near north", "East", "Up"])
         self.assertEqual(self.pg.nearest([1.0, 0.05, 0.0], 1, "north"), ["Near north"])   # the exclusion ignores case
+
+    def test_equal_distances_come_back_in_the_order_the_wordings_were_added(self):
+        order = ["North", "Near north", "East", "Up"]   # the wordings setUp added, in that order
+        self.pg.save_vectors({w: [0.0, 1.0, 0.0] for w in order})   # every wording the same distance away
+        for _ in range(3):
+            self.assertEqual(self.pg.nearest([0.0, 1.0, 0.0], len(order), "nothing"), order)
 
     def test_a_wording_without_a_vector_is_never_returned(self):
         self.pg.save_vectors({"North": [1.0, 0.0, 0.0]})

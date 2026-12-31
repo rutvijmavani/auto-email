@@ -22,7 +22,7 @@ class TestTrainingCleanup(unittest.TestCase):
         cleanup_db()
         with get_conn() as conn:
             self.ids = [conn.execute("INSERT INTO autofill_wording (text, root_id) VALUES (%s, 1) RETURNING wording_id",
-                                     (t,)).fetchone()["wording_id"] for t in ("A", "B", "C", "D")]
+                                     (t,)).fetchone()["wording_id"] for t in ("A", "B", "C", "D", "E")]
 
     def tearDown(self):
         cleanup_db()
@@ -41,8 +41,9 @@ class TestTrainingCleanup(unittest.TestCase):
         self.add(1, 100, "yes")   # old and learned: goes
         self.add(2, 100, None)    # old, never learned (rolled-back night): stays
         self.add(3, 5, "yes")     # learned but recent: stays
-        self.assertEqual(autofill_training.clean_old(90), 1)
-        self.assertEqual(self.left(), {self.ids[2], self.ids[3]})
+        self.add(4, 100, "candidate")   # old, only a candidate model has learned it: stays
+        self.assertEqual(autofill_training.clean_old(90, "candidate"), 1)
+        self.assertEqual(self.left(), {self.ids[2], self.ids[3], self.ids[4]})
 
 
 if __name__ == "__main__":
