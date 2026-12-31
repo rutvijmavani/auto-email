@@ -550,6 +550,7 @@ def resume_passed_candidate():
     print("a candidate that passed its check was never promoted (the earlier run stopped): checking it again")
     used, why, record = report(before, after, pairs, m.version)
     used, why = go_live(used, why, model_store.stamp_of_run(model_store.CANDIDATE), record)
+    train_again(after, pairs)   # a pair you decided that this model still gets wrong is learned again, as after a run
     if used:
         print("it is live now. Restart server.py to use it.")
     else:

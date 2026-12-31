@@ -187,7 +187,7 @@ def save_candidate(model):
     run = uuid.uuid4().hex
     with open(os.path.join(tmp, RUN_FILE), "w", encoding="utf-8") as f:
         f.write(run)
-    shutil.rmtree(CANDIDATE, ignore_errors=True)
+    remove(CANDIDATE)   # a folder that cannot be deleted is an error here, not a half-replaced candidate
     os.replace(tmp, CANDIDATE)
     return run
 

@@ -8,6 +8,9 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 import derived  # noqa: E402
 import seed_wordings  # noqa: E402
 
+SPEC = ("email=Email|Email address|E-mail|E-mail address,first_name=First name|Given name,"
+        "last_name=Last name|Family name|Surname,phone=Phone|Phone number|Mobile number,"
+        "linkedin=LinkedIn URL|LinkedIn profile,derived_full_name=Full name|Your name|Name")
 PROFILE = {"first_name": "Ada", "last_name": "Lovelace", "email": "ada@example.test", "q152": "typed"}
 
 
@@ -16,6 +19,13 @@ def seed(learned, profile=PROFILE):
 
 
 class SeedWordings(unittest.TestCase):
+    def setUp(self):   # the same list whatever AUTOFILL_SEED_WORDINGS says on this PC
+        self.original = seed_wordings.SPEC
+        seed_wordings.SPEC = SPEC
+
+    def tearDown(self):
+        seed_wordings.SPEC = self.original
+
     def test_a_wording_on_the_list_is_seeded(self):
         self.assertTrue(seed_wordings.is_seeded("e-mail"))
         self.assertFalse(seed_wordings.is_seeded("Something else"))

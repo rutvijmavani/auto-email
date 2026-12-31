@@ -63,7 +63,7 @@ class PostgresStorage:
 
     def read_origins(self):
         with get_conn() as conn:
-            return self._origins_in(conn, self._read_column())
+            return self._origins_in(conn, self._read_column_in(conn))
 
     def write_profile(self, profile, origins=None):
         """The version goes up only when the profile really changed (11.4).

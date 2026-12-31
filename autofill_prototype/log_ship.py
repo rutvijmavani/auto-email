@@ -5,6 +5,7 @@ receiver on the VM (scripts/autofill_log_receiver.py) over the private Tailscale
 kept in a small file, so a restart, a midnight rotation or an unreachable VM loses nothing: the lines
 are sent once the VM answers. With no address set (log_ship_settings.URL) nothing is sent.
 """
+import hashlib
 import json
 import os
 import threading
@@ -16,6 +17,11 @@ import log_ship_settings as settings
 
 BATCH_HEADER = "X-Batch-Id"   # the receiver skips a batch id it already wrote (a retry after a lost reply)
 ROTATED = object()   # _read_pending: the file opened is not the one with the saved inode (rotated just now)
+
+
+def fingerprint(body):
+    """Identifies the bytes of a batch, so a retry under the same id can prove it sends the same bytes."""
+    return hashlib.sha256(body).hexdigest()
 
 
 def post_lines(url, body, batch_id=""):
@@ -45,17 +51,21 @@ class LogShipper:
                 state = json.load(f)
             pending = state.get("pending_end")
             self.generation = int(state.get("generation", 0))
-            return int(state["inode"]), int(state["offset"]), None if pending is None else int(pending)
+            return (int(state["inode"]), int(state["offset"]), None if pending is None else int(pending),
+                    state.get("pending_digest"))
         except (OSError, ValueError, KeyError, TypeError):
-            return None, 0, None
+            return None, 0, None, None
 
-    def _save(self, inode, offset, pending_end=None):
-        """pending_end: the end of a batch being sent. It is kept until the VM answers, so a retry (also after a
-        restart) sends exactly the same lines under the same id, even if the file has grown since."""
+    def _save(self, inode, offset, pending_end=None, digest=None):
+        """pending_end: the end of a batch being sent, digest: the fingerprint of its bytes. They are kept until
+        the VM answers, so a retry (also after a restart) sends exactly the same lines under the same id, even if
+        the file has grown since; if the bytes are not the same any more, it is not a retry."""
         tmp = self.state_path + ".tmp"
         state = {"inode": inode, "offset": offset, "generation": self.generation}
         if pending_end is not None:
             state["pending_end"] = pending_end
+            if digest is not None:
+                state["pending_digest"] = digest
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(state, f)
         os.replace(tmp, self.state_path)
@@ -141,7 +151,7 @@ class LogShipper:
             now = os.stat(self.log_path).st_ino
         except OSError:
             return False
-        inode, offset, pending_end = self._load()
+        inode, offset, pending_end, digest = self._load()
         if inode is None:
             inode = now   # first run: the lines written from now on
             offset = os.path.getsize(self.log_path)
@@ -160,10 +170,16 @@ class LogShipper:
             body = self._read_pending(path, offset, pending_end, inode)
             if body is ROTATED:
                 return False
-            if body is not None:
+            if body is not None and digest is None:
+                # Saved before fingerprints existed: the bytes cannot be proved to be the same ones. The same range
+                # goes again under a new generation, so its id cannot be one the VM may already hold for other bytes.
+                self.generation += 1
+                self._save(inode, offset, pending_end, fingerprint(body))
                 return self._send_and_save(inode, offset, pending_end, body)
-            # The file is shorter than the batch end: it was emptied and has grown again, so the saved offset
-            # means nothing now. Start over as a new generation of batch ids.
+            if body is not None and fingerprint(body) == digest:
+                return self._send_and_save(inode, offset, pending_end, body)
+            # The file is shorter than the batch end, or holds other bytes there: it was emptied and has grown
+            # again, so the saved offset means nothing now. Start over as a new generation of batch ids.
             self.generation += 1
             offset = 0
             self._save(inode, 0)
@@ -180,7 +196,7 @@ class LogShipper:
                 self._save(self._inode_after(inode, now), 0)
                 return True
             return False
-        self._save(inode, offset, new_offset)   # remembered before sending: a retry sends exactly this range
+        self._save(inode, offset, new_offset, fingerprint(body))   # remembered before sending: a retry sends exactly this range
         return self._send_and_save(inode, offset, new_offset, body)
 
     def _send_and_save(self, inode, offset, end, body):

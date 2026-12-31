@@ -115,7 +115,7 @@
     },
     {
      "choices_note": "",
-     "filled": true,
+     "filled": false,
      "group": "",
      "label": "Gender",
      "options": [
@@ -126,11 +126,11 @@
      ],
      "required": false,
      "type": "select",
-     "value": "Select ..."
+     "value": ""
     },
     {
      "choices_note": "",
-     "filled": true,
+     "filled": false,
      "group": "",
      "label": "Veteran status",
      "options": [
@@ -141,14 +141,14 @@
      ],
      "required": false,
      "type": "select",
-     "value": "Select ..."
+     "value": ""
     }
    ],
    "step": "",
    "totals": {
     "changed": 0,
     "fields": 13,
-    "filled": 2,
+    "filled": 0,
     "required_empty": 3,
     "skipped_hidden": 0,
     "unlabelled": 0

@@ -3,6 +3,7 @@ import os
 import sys
 import tempfile
 import threading
+import time
 import unittest
 
 import data_guard  # noqa: F401  (first: checks never see the real answers)
@@ -22,11 +23,23 @@ class Recording(unittest.TestCase):
         self.store = Unknowns(self.notify, self.path)
 
     def tearDown(self):
+        deadline = time.time() + 5   # no email worker may still be writing its marker into the deleted folder
+        while self.store.sending and time.time() < deadline:
+            time.sleep(0.01)
         self.dir.cleanup()
 
     def notify(self, subject, text):
         self.sent.append((subject, text))
         self.done.set()
+        return True   # delivered
+
+    def wait_sent(self, store):
+        """The email worker of this store has finished (the email went out and its marker is written)."""
+        self.assertTrue(self.done.wait(5))
+        deadline = time.time() + 5
+        while store.sending and time.time() < deadline:
+            time.sleep(0.01)
+        self.assertFalse(store.sending)
 
     def test_new_shape_is_kept_and_emailed(self):
         self.assertTrue(self.store.record(BODY))
@@ -36,11 +49,18 @@ class Recording(unittest.TestCase):
 
     def test_same_shape_on_another_job_page_is_not_repeated(self):
         self.store.record(BODY)
+        self.wait_sent(self.store)
         self.assertFalse(self.store.record({**BODY, "path": "/job/2/apply", "labels": ["School", "Degree"]}))
+        self.wait_sent(self.store)
+        self.assertEqual(len(self.sent), 1)
 
     def test_remembered_after_restart(self):
         self.store.record(BODY)
-        self.assertFalse(Unknowns(self.notify, self.path).record(BODY))
+        self.wait_sent(self.store)
+        again = Unknowns(self.notify, self.path)
+        self.assertFalse(again.record(BODY))
+        self.wait_sent(again)
+        self.assertEqual(len(self.sent), 1)
 
     def test_another_shape_is_new(self):
         self.store.record(BODY)

@@ -27,7 +27,8 @@ def import_files(files, database, check=True):
     links = files.read_links()
     origins = files.read_origins()
     # all of it decided before anything is written
-    roots = translate_roots(learned, database.read_learned(), database.read_profile(), [*profile, *origins])
+    roots = translate_roots(learned, database.read_learned(), database.read_profile(), profile,
+                            [*profile, *origins])
     learned = [dict(r, root=roots.get(r["root"], r["root"])) for r in learned]
     profile = {roots.get(root, root): value for root, value in profile.items()}
     origins = {roots.get(root, root): origin for root, origin in origins.items()}
@@ -49,19 +50,23 @@ def import_files(files, database, check=True):
     return counts
 
 
-def translate_roots(learned, existing, database_keys=(), file_keys=()):
+def translate_roots(learned, existing, database_profile=None, file_profile=None, file_keys=()):
     """{the files' root: the root it gets in the database}, for the roots that change; the others are not in it.
     A wording the database already has keeps its root there (write_learned would move it and bump the mapping
     version, changing what users already fill), so the files' root of that wording becomes the database's, and
     the profile answers and origins under it follow. A new question root (q7) the database already uses for
     another group gets a free number. ValueError, before anything is written, when the two cannot be
     reconciled: one file root split over two database roots (the wordings that keep their root count too), or
-    two file roots landing on one. database_keys / file_keys: the profile answers (and origins) of each side;
-    their names are taken like the wordings' roots, as Store.next_root takes them."""
-    in_database = {r["wording"]: r["root"] for r in existing}
+    two file roots landing on one. database_profile / file_profile: the profile answers of each side, file_keys:
+    the names of the files' answers and origins; their names are taken like the wordings' roots, as
+    Store.next_root takes them. An answer no wording uses (an orphan) has nothing to be recognised by on a second
+    import but its value: an orphan of the database with the same value is that answer again, not a new one.
+    Wordings are compared whatever their case, as the Store reads them."""
+    database_profile, file_profile = database_profile or {}, file_profile or {}
+    in_database = {r["wording"].lower(): r["root"] for r in existing}
     homes = {}   # file root -> the roots its wordings have in the database
     for r in learned:
-        theirs = in_database.get(r["wording"])
+        theirs = in_database.get(r["wording"].lower())
         if theirs is not None:
             homes.setdefault(r["root"], set()).add(theirs)
     for root, theirs in homes.items():
@@ -71,7 +76,11 @@ def translate_roots(learned, existing, database_keys=(), file_keys=()):
     roots = {root: next(iter(theirs)) for root, theirs in homes.items() if root not in theirs}
     in_file = list(dict.fromkeys([*(r["root"] for r in learned), *file_keys]))
     claimed = {root for root, theirs in homes.items() if root in theirs}
-    used_in_database = set(in_database.values()) | set(database_keys)
+    with_wordings = set(in_database.values())
+    used_in_database = with_wordings | set(database_profile)
+    orphans = {root: value for root, value in database_profile.items()
+               if value and root not in with_wordings and tables.question_number(root) is not None}
+    in_wordings = {r["root"] for r in learned}   # the files' roots that have wordings
     taken = used_in_database | set(in_file) | set(roots.values())
     numbers = [n for n in map(tables.question_number, taken) if n is not None]
     free = max(numbers, default=0)
@@ -79,6 +88,15 @@ def translate_roots(learned, existing, database_keys=(), file_keys=()):
         if root in roots or tables.question_number(root) is None:
             continue
         if root in used_in_database and root not in claimed:   # the database's q7 is another group
+            value = file_profile.get(root)
+            if root not in in_wordings and value:   # an orphan answer: the same answer the database already holds?
+                if orphans.get(root) == value:
+                    claimed.add(root)
+                    continue
+                twin = next((o for o, v in orphans.items() if v == value and o not in roots.values()), None)
+                if twin:
+                    roots[root] = twin
+                    continue
             free += 1
             roots[root] = "q%d" % free
     landing = [roots.get(root, root) for root in in_file]
