@@ -91,6 +91,23 @@ class PostgresStorage:
             self._write_profile(conn, merged, origins)
             return True
 
+    def import_profile(self, profile, origins):
+        """The import's merge, read, merge and write under one lock on the user's row (like merge_profile), so a
+        save from the website in between is not lost. Answers the database holds that `profile` does not stay; an
+        answer in both takes the file's value and the file's origin (none when the file has none: the database's
+        origin belonged to the value it replaces). Returns the merged profile."""
+        with get_conn() as conn:
+            conn.execute("INSERT INTO autofill_profile (user_id, profile, version) VALUES (%s, '{}'::jsonb, 0) "
+                         "ON CONFLICT DO NOTHING", (self.user_id,))
+            column = conn.execute("SELECT profile FROM autofill_profile WHERE user_id = %s FOR UPDATE",
+                                  (self.user_id,)).fetchone()["profile"]
+            plain = {k: (v.get("value", "") if isinstance(v, dict) else v) for k, v in column.items()}
+            merged = {**plain, **profile}
+            kept = {root: o for root, o in self._origins_in(conn, column).items() if root not in profile}
+            kept.update({root: o for root, o in origins.items() if root in profile})
+            self._write_profile(conn, merged, kept)
+            return merged
+
     def _write_profile(self, conn, profile, origins):
         ids = {r["text"]: r["wording_id"] for r in conn.execute("SELECT text, wording_id FROM autofill_wording")}
         kept = {}

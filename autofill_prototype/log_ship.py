@@ -38,14 +38,20 @@ class LogShipper:
         try:
             with open(self.state_path, encoding="utf-8") as f:
                 state = json.load(f)
-            return int(state["inode"]), int(state["offset"])
+            pending = state.get("pending_end")
+            return int(state["inode"]), int(state["offset"]), None if pending is None else int(pending)
         except (OSError, ValueError, KeyError, TypeError):
-            return None, 0
+            return None, 0, None
 
-    def _save(self, inode, offset):
+    def _save(self, inode, offset, pending_end=None):
+        """pending_end: the end of a batch being sent. It is kept until the VM answers, so a retry (also after a
+        restart) sends exactly the same lines under the same id, even if the file has grown since."""
         tmp = self.state_path + ".tmp"
+        state = {"inode": inode, "offset": offset}
+        if pending_end is not None:
+            state["pending_end"] = pending_end
         with open(tmp, "w", encoding="utf-8") as f:
-            json.dump({"inode": inode, "offset": offset}, f)
+            json.dump(state, f)
         os.replace(tmp, self.state_path)
 
     # -- what is new --------------------------------------------------------
@@ -75,6 +81,16 @@ class LogShipper:
                 except OSError:
                     continue
         return now
+
+    def _read_pending(self, path, offset, end, inode):
+        """Exactly the bytes [offset, end) of a batch that was being sent; None when that file is not there
+        any more or is too short (the batch cannot be rebuilt)."""
+        with open(path, "rb") as f:
+            if os.fstat(f.fileno()).st_ino != inode:
+                return None
+            f.seek(offset)
+            body = f.read(end - offset)
+        return body if len(body) == end - offset else None
 
     def _read(self, path, offset, inode):
         """Whole lines after offset, at most MAX_BYTES, as (bytes, new offset); None when the file opened is
@@ -109,7 +125,7 @@ class LogShipper:
             now = os.stat(self.log_path).st_ino
         except OSError:
             return False
-        inode, offset = self._load()
+        inode, offset, pending_end = self._load()
         if inode is None:
             inode = now   # first run: the lines written from now on
             offset = os.path.getsize(self.log_path)
@@ -120,7 +136,12 @@ class LogShipper:
             self._save(self._inode_after(inode, now), 0)
             return True
         if os.path.getsize(path) < offset:   # the file was emptied: start over
-            offset = 0
+            offset, pending_end = 0, None
+        if pending_end is not None:   # a batch was sent and not answered: the same bytes again, the same id
+            body = self._read_pending(path, offset, pending_end, inode)
+            if body is not None:
+                return self._send_and_save(inode, offset, pending_end, body)
+            self._save(inode, offset)   # the lines are gone (emptied or rotated away): nothing to repeat
         read = self._read(path, offset, inode)
         if read is None:   # rotated between the look-up and the open: the next round looks again
             return False
@@ -133,9 +154,13 @@ class LogShipper:
                 self._save(self._inode_after(inode, now), 0)
                 return True
             return False
-        if not self._send(body, "%d:%d:%d" % (inode, offset, new_offset)):   # the same lines always get the same id
+        self._save(inode, offset, new_offset)   # remembered before sending: a retry sends exactly this range
+        return self._send_and_save(inode, offset, new_offset, body)
+
+    def _send_and_save(self, inode, offset, end, body):
+        if not self._send(body, "%d:%d:%d" % (inode, offset, end)):   # the same lines always get the same id
             return False
-        self._save(inode, new_offset)
+        self._save(inode, end)
         return True
 
     def _send(self, body, batch_id):

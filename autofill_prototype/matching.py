@@ -109,7 +109,8 @@ class Matcher:
         self.store.load()
         answers, waiting = [], []
         asked = []   # (answer, wording): what a join later in this page may change
-        blanked = set()   # answers left blank because stored answers fought: later joins on this page keep them blank
+        blanked = set()   # wordings (lower case) of answers left blank because stored answers fought: later joins
+                          # on this page keep them blank (wordings, not root ids: a root id can be retired and reused)
         for q in questions:
             text = generic(q.get("label"), company)
             if not text or is_secret(q.get("label"), text):
@@ -155,29 +156,34 @@ class Matcher:
                 self.store.add(text)
             # Quora said "same": they share one answer from now on, whether or not the user keeps the prefill
             joining = [saved for _, _, saved in good if saved.lower() not in self.store.suspended]
-            before = {self.store.root_of.get(w.lower()) for w in [text, *joining]}
+            touched = {w.lower() for w in [text, *joining]}
             fought = self.store.join_all(text, joining)
             root = self.store.root_of[text.lower()]
-            if fought or before & blanked:   # one join blanked the shared answer: no later join fills it again
+            if fought or touched & blanked:   # one join blanked the shared answer: no later join fills it again
                 self.store.set_value(root, "")
-                blanked.add(root)
-            value = self.store.value(root) if best else ""
+                blanked.update(w for w, r in self.store.root_of.items() if r == root)
+            value = self.store.value(root) if best and root not in self.blank_roots(blanked) else ""
             answers.append({"id": field, "value": value, "root": root if value else "",
                             "how": "matched: %s (%.2f)" % (best[2], best[0]) if value else "no match"})
             asked.append((answers[-1], text))
-        self.refresh(asked)
+        self.refresh(asked, blanked)
         self.store.save_learned()
         write_pairs(pair_rows)
         return {"answers": answers}
 
-    def refresh(self, asked):
+    def blank_roots(self, blanked):
+        """The groups the blanked wordings belong to now."""
+        return {self.store.root_of[w] for w in blanked if w in self.store.root_of}
+
+    def refresh(self, asked, blanked=()):
         """A join later on the page can move a wording to another group, or blank a shared answer that two
         stored values fought over: every answer given earlier is read again from its final group."""
+        blank = self.blank_roots(blanked)
         for answer, text in asked:
             if not answer["value"]:
                 continue
             root = self.store.root_of[text.lower()]
-            value = self.store.value(root)
+            value = "" if root in blank else self.store.value(root)
             if (value, root) != (answer["value"], answer["root"]):
                 answer.update(value=value, root=root if value else "",
                               how=answer["how"] if value else "no match: joined answers differ")
@@ -202,9 +208,11 @@ class Matcher:
         apart = rejected_pairs(read_pairs())   # pairs the admin said "different"
         for a in answers:
             text, value = generic(a.get("label"), company), clean(a.get("value"))
-            if not text or not value or is_secret(a.get("label"), text):
+            if not text or is_secret(a.get("label"), text):
                 continue
             key = text.lower()
+            if not value and not (a.get("filled") and key in self.store.root_of):
+                continue   # nothing typed, and no prefill to count as emptied
             if key not in self.store.root_of:
                 self.store.add(text)
             if key in self.store.suspended:   # nothing was prefilled; the answer waits for the admin's decision
@@ -214,6 +222,8 @@ class Matcher:
                 writer = (self.store.origins.get(picked or root) or {}).get("written_by")
                 events.extend(monitor.events_for(row["wording"], writer, not a.get("kept"), clean(a.get("from")),
                                                  value, a.get("method") or ""))
+            if not value:   # the user emptied the prefill: counted as a change above, the stored answer stays
+                continue
             new_wording = row is not None and root not in self.store.fields and not self.store.value(root)
             if a.get("kept"):  # the prefill was left as it was: the stored value does not change
                 saved_wordings = self.store.picked_saved(row["wording"])[:1]   # who it was joined to (11.3)

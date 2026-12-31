@@ -48,7 +48,7 @@ document.querySelectorAll('.cx-select-container').forEach((holder) => {
       cell.setAttribute('role', 'gridcell');
       cell.className = 'cx-select__list-item';
       cell.innerHTML = `<span class="highlight"></span><span>${text}</span>`;
-      cell.addEventListener('click', () => { input.value = text; close(); });
+      cell.addEventListener('click', () => { input.value = text; holder.dataset.committed = text; close(); });
       grid.append(cell);
     });
     box.append(grid);
@@ -60,7 +60,8 @@ document.querySelectorAll('.cx-select-container').forEach((holder) => {
   holder.querySelector('button')?.addEventListener('click', () => (input.getAttribute('aria-expanded') === 'true' ? close() : show()));
   // an open list that is not chosen from leaves the box empty, as the real one does
   input.addEventListener('blur', () => setTimeout(() => {
-    if (!holder.hasAttribute('data-suggest') && !options.includes(input.value)) input.value = '';
+    // text that matches an option but was never clicked is not a choice either
+    if (!holder.hasAttribute('data-suggest') && input.value !== holder.dataset.committed) input.value = '';
     close();
   }, 50));
 });

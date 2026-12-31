@@ -16,7 +16,7 @@ def entries(store):
         rows = grouped.get(wording, [])
         counted = [r for r in rows if monitor.counted(r)]
         bad = [r for r in counted if monitor.disagrees(r)]
-        matched = next((r["saved"] for r in pairs if r["new"] == wording and r.get("picked") == "yes"), "")
+        matched = next((r["saved"] for r in pairs if r["new"].lower() == wording.lower() and r.get("picked") == "yes"), "")
         out.append({
             "wording": wording,
             "matched": matched,

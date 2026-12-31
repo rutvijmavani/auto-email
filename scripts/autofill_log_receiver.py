@@ -90,24 +90,31 @@ class _Failures:
 failures = _Failures()
 
 
-def write_lines(body, max_chars):
+def write_lines(body, max_chars, start=0, on_progress=None):
     """Writes each valid line to this VM's log; returns (written, dropped). A line counts only after it was
-    written: WriteFailed when a handler could not write it, so the sender keeps its lines and tries again."""
+    written: WriteFailed when a handler could not write it, so the sender keeps its lines and tries again.
+    start: records (non-blank lines) already handled by an earlier try of this batch, skipped now.
+    on_progress(n): called after record number n was handled, so a retry can go on after it."""
     failures.watch(logger)
-    written = dropped = 0
+    written = dropped = number = 0
     for segment in body.split(b"\n"):   # only a newline ends a record (a message may hold other line separators)
         raw = segment.decode("utf-8", "replace")
         if not raw.strip():
             continue
+        number += 1
+        if number <= start:
+            continue
         parsed = parse_line(raw, max_chars)
         if parsed is None:
             dropped += 1
-            continue
-        failures.reset()
-        logger.log(parsed[0], "%s", parsed[1])
-        if failures.failed():
-            raise WriteFailed("a log handler could not write the line")
-        written += 1
+        else:
+            failures.reset()
+            logger.log(parsed[0], "%s", parsed[1])
+            if failures.failed():
+                raise WriteFailed("a log handler could not write the line")
+            written += 1
+        if on_progress:
+            on_progress(number)
     return written, dropped
 
 
@@ -123,7 +130,8 @@ class Server(ThreadingHTTPServer):
 class Handler(BaseHTTPRequestHandler):
     timeout = config.AUTOFILL_LOG_RECEIVER_TIMEOUT_S   # the limit of ONE socket read; the whole request has its own (below)
     recent = deque(maxlen=config.AUTOFILL_LOG_RECEIVER_RECENT_BATCHES)   # batch ids already written
-    recent_lock = threading.Lock()
+    partial = {}   # batch id -> records of it already written, for a retry of a batch that failed half way
+    write_lock = threading.Lock()   # one batch at a time: an overlapping retry waits and then sees the outcome
 
     def setup(self):
         super().setup()
@@ -161,20 +169,33 @@ class Handler(BaseHTTPRequestHandler):
         if size < 0 or size > config.AUTOFILL_LOG_RECEIVER_MAX_BYTES:
             return self.reply(413, {"error": "too large"})
         batch = self.headers.get("X-Batch-Id", "")
-        with self.recent_lock:
+        body = self.rfile.read(size)
+        if len(body) != size:   # the sender stopped early: a cut batch is never written or remembered
+            return self.reply(400, {"error": "body shorter than its length"})
+        with self.write_lock:
             if batch and batch in self.recent:   # a retry of lines already written: say so, write nothing twice
                 return self.reply(200, {"written": 0, "dropped": 0, "duplicate": True})
-        try:
-            written, dropped = write_lines(self.rfile.read(size), config.AUTOFILL_LOG_RECEIVER_MAX_MSG_CHARS)
-        except WriteFailed as e:
-            return self.reply(500, {"error": str(e)})   # not 2xx: the sender keeps the lines and sends them again
-        if batch:
-            with self.recent_lock:
+            try:
+                written, dropped = write_lines(body, config.AUTOFILL_LOG_RECEIVER_MAX_MSG_CHARS,
+                                               self.partial.get(batch, 0) if batch else 0, self._progress(batch))
+            except WriteFailed as e:
+                return self.reply(500, {"error": str(e)})   # not 2xx: the sender keeps the lines and sends them again
+            if batch:
                 self.recent.append(batch)
+                self.partial.pop(batch, None)
         if dropped:
             logger.warning("autofill log receiver: %d of %d lines were not log lines and were dropped",
                            dropped, written + dropped)
         self.reply(200, {"written": written, "dropped": dropped})
+
+    def _progress(self, batch):
+        """Remembers how far a batch got; only as many batches as `recent` keeps."""
+        def note(number):
+            if batch:
+                self.partial[batch] = number
+                while len(self.partial) > self.recent.maxlen:
+                    self.partial.pop(next(iter(self.partial)))
+        return note
 
     def log_message(self, *args):
         pass

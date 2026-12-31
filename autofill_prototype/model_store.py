@@ -27,6 +27,7 @@ CANDIDATE_STAMP = "candidate"
 STAMP_FILE = "stamp.txt"
 RUN_FILE = "run.txt"   # inside the candidate: which night.py run saved it
 LOCK_FILE = os.path.join(tables.DATA, "training.lock")
+PROMOTING = LIVE + ".promoting"   # holds the stamp while a promotion is under way, so a stop in the middle can finish
 
 
 def exclusive():
@@ -98,8 +99,27 @@ def clear_live_stamps():
     return len(changed)
 
 
+def recover():
+    """A promotion that was stopped half way is finished: the stamp is in the journal, so the folders and the
+    pairs end up as if it had run through. A journal with nothing left to finish is just removed."""
+    try:
+        with open(PROMOTING, encoding="utf-8") as f:
+            stamp = f.read().strip()
+    except OSError:
+        return
+    if stamp and has(CANDIDATE) and stamp_of(CANDIDATE) == stamp:   # the candidate has not moved yet
+        if has(LIVE):
+            shutil.rmtree(PREVIOUS, ignore_errors=True)
+            os.replace(LIVE, PREVIOUS)
+        os.replace(CANDIDATE, LIVE)
+    if stamp and stamp_of(LIVE) == stamp:
+        restamp(CANDIDATE_STAMP, stamp)
+    os.remove(PROMOTING)
+
+
 def heal():
     """Stamps must match the folders: a pair a deleted model had learned is learned again next run."""
+    recover()
     if not has(CANDIDATE):
         restamp(CANDIDATE_STAMP, "")
     if not has(LIVE):
@@ -129,11 +149,14 @@ def promote(run=None):
     stamp = new_stamp()
     with open(os.path.join(CANDIDATE, STAMP_FILE), "w", encoding="utf-8") as f:
         f.write(stamp)
+    with open(PROMOTING, "w", encoding="utf-8") as f:   # before the first move: heal() can finish from here
+        f.write(stamp)
     if has(LIVE):
         shutil.rmtree(PREVIOUS, ignore_errors=True)
         os.replace(LIVE, PREVIOUS)
     os.replace(CANDIDATE, LIVE)
     restamp(CANDIDATE_STAMP, stamp)
+    os.remove(PROMOTING)
     return stamp
 
 
@@ -159,4 +182,6 @@ def start_over():
     """All models are deleted: the next run trains every labelled pair from the downloaded model."""
     for folder in (CANDIDATE, PREVIOUS, LIVE):
         remove(folder)
+    if os.path.exists(PROMOTING):
+        os.remove(PROMOTING)
     return clear_all_stamps()

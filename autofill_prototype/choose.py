@@ -69,8 +69,10 @@ def choose(question, value, root, options, nli, home_state=""):
     near = in_home_state(value, options, home_state) if root in LOCATION_ROOTS else None
     if near:
         return near, "home"
-    for kind, words in KIND_WORDS.items():
-        code = place(value, kind) if root == kind or words.search(question) else None
+    # a root that is itself a kind decides it; the question's words decide only when the root is no kind
+    kinds = [root] if root in KIND_WORDS else [k for k, w in KIND_WORDS.items() if w.search(question)]
+    for kind in kinds:
+        code = place(value, kind)
         if code:  # a state or country: the lookup's word is final, the model is not asked
             found = [o for o in options if place(o, kind) == code]
             return (found[0], "lookup") if len(found) == 1 else (None, "")

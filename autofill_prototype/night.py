@@ -160,35 +160,37 @@ def graph_relation(store, a, b, found):
 
 
 def ask(question="One answer fits both?"):
-    """s, d, q (stop), or "" to skip."""
+    """s, d, q (stop the whole run), or "" to skip. "eof" when nobody can answer (no keyboard): the questions are
+    left for a run you attend, and the training goes on."""
     answer = None
     while answer not in ("s", "d", "q", ""):
         try:
             answer = input("  %s s = yes, d = no, Enter = skip, q = stop: " % question).strip().lower()
         except EOFError:
-            return "q"
+            return "eof"
     return answer
 
 
 def review_suspended():
-    """4.3: wordings the monitor stopped because most users changed what they filled. The table is
+    """Returns True when you typed q: the run stops. 4.3: wordings the monitor stopped because most users changed what they filled. The table is
     emailed, then you decide each one: same = the link is restored, different = its own answer."""
     store = tables.Store()
     found = monitor_report.entries(store)
     if not found:
-        return
+        return False
     body = monitor_report.text(found)
     print("\n%d wordings are suspended: most users changed what they filled.\n\n%s" % (len(found), body))
     notify.send("Autofill: %d suspended wording(s)" % len(found), body)
     for e in found:
         print('\n"%s"' % e["wording"])
         answer = ask("Is its link to the answer right?")
-        if answer == "q":
-            return
+        if answer in ("q", "eof"):
+            return answer == "q"
         if not answer:
             continue
         verdict = "same" if answer == "s" else "different"
         print("  " + monitor.decide(store, e["wording"], verdict))   # a "different" also trains the pairs as not same
+    return False
 
 
 def settle(store, a, b, verdict):
@@ -309,12 +311,12 @@ def email_waiting(rows):
 
 
 def review_failed():
-    """Ask about the pairs the last check got wrong."""
+    """Ask about the pairs the last check got wrong. Returns True when you typed q: the run stops."""
     failed = tables.read(FAILED)
     rows = tables.read_pairs()
     waiting = failed_waiting(failed, rows)
     if not waiting:
-        return
+        return False
     print("\n%d pairs the last check got wrong. Your answer is the one trained." % len(waiting))
     store = tables.Store()
     for i, f in enumerate(waiting, 1):
@@ -326,8 +328,8 @@ def review_failed():
         print("  Model: %s    Now: %s    Gemma: %s"
               % (model, graph_relation(store, a, b, found), first_of(found, "gemma") or "no label"))
         answer = ask()
-        if answer == "q":
-            return
+        if answer in ("q", "eof"):
+            return answer == "q"
         if not answer:
             continue
         store.load()
@@ -345,21 +347,23 @@ def review_failed():
         tables.write(FAILED, FAILED_COLS,failed)
         if note:
             print("  " + note)
+    return False
 
 
 def review(rows):
-    """Ask about every pair Quora and Gemma disagree on that you have not answered yet."""
+    """Ask about every pair Quora and Gemma disagree on that you have not answered yet.
+    Returns True when you typed q: the run stops."""
     waiting = mismatch_waiting(rows)
     if not waiting:
-        return
+        return False
     print("\n%d pairs where Quora and Gemma disagree. Your answer is the one trained." % len(waiting))
     store = tables.Store()
     for i, r in enumerate(waiting, 1):
         print("\n[%d / %d]\n  A: %s\n  B: %s" % (i, len(waiting), r["new"], r["saved"]))
         print("  Quora: %s    Gemma: %s" % (quora_verdict(r), r["gemma"]))
         answer = ask()
-        if answer == "q":
-            return
+        if answer in ("q", "eof"):
+            return answer == "q"
         if not answer:
             continue
         store.load()
@@ -371,6 +375,7 @@ def review(rows):
         tables.save_pair_columns(found, "admin")
         if note:
             print("  " + note)
+    return False
 
 
 def check_pairs(m):
@@ -432,7 +437,7 @@ def show_failed(before, after, pairs):
 
 
 def report(before, after, pairs, old_model):
-    """Prints old against new. Returns (may the new model be used, why, record): record(went_live, why) writes the
+    """Prints old against new. Returns (may the new model be used, why, record): record(went_live, why, new_model) writes the
     check run row (11.5) once the result is final, so the row never says "went live" for a model that did not."""
     show_failed(before, after, pairs)
     old, new = (check_run.errors(s, pairs, matching.THRESHOLD) for s in (before, after))
@@ -453,10 +458,10 @@ def report(before, after, pairs, old_model):
         found = pair_rows(table, a, b)
         return graph_relation(store, a, b, found), first_of(found, "gemma")
 
-    def record(went_live, reason):
+    def record(went_live, reason, new_model):
         try:
             run, left_out = check_run.save(
-                check_run.make_row(old_model, time.strftime("trained %Y-%m-%d %H:%M"), pairs, old, new, change[True],
+                check_run.make_row(old_model, new_model, pairs, old, new, change[True],
                                    change[False], went_live, reason),
                 check_run.result_rows(pairs, before, after, matching.THRESHOLD, details))
         except Exception as e:   # the PC has no database driver or no real database until the move (design 11.5)
@@ -489,17 +494,20 @@ def run_night():
     model_store.heal()   # a deleted model's pairs are learned again
     fix_old_marks()
     join_judged_same()
-    review_suspended()
+    if review_suspended():   # q: the run stops here, nothing is trained
+        return
     rows = tables.read_pairs()
     for r in rows:
         r.setdefault("admin", "")
     label(rows)
     email_waiting(rows)   # before you are asked anything, so the email lists everything that waits
-    review_failed()
+    if review_failed():
+        return
     rows = tables.read_pairs()   # review_failed saved your answers
     for r in rows:
         r.setdefault("admin", "")
-    review(rows)
+    if review(rows):
+        return
     inherit_answers(rows)   # review() and review_failed() set both orders they found; a row added since gets it too
     new = [r for r in rows if (r["gemma"] or r["admin"]) and not r["learned"]]
     todo = [r for r in new if r.get("admin") or not mismatch(r)]
@@ -543,10 +551,11 @@ def run_night():
     for r in todo:
         r["learned"] = model_store.CANDIDATE_STAMP
     tables.save_pair_columns(todo, "learned")
-    if used and model_store.promote(run) is None:   # the candidate goes live; its pairs get the model's stamp
+    stamp = model_store.promote(run) if used else None   # the candidate goes live; its pairs get the model's stamp
+    if used and stamp is None:
         print("another run saved over this run's candidate, so nothing was promoted; the next run decides")
         used, why = False, "the candidate was replaced before it could go live"
-    record(used, why)
+    record(used, why, stamp or time.strftime("candidate %Y-%m-%d %H:%M"))
     train_again(after, pairs)
     review_failed()  # your answers here are trained the next run
     if used:

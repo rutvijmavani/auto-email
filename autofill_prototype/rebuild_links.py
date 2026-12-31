@@ -5,6 +5,9 @@ link. It only adds links, never changes a root or an answer. Afterwards it lists
 questions are not all connected by links: nobody knows which of them were joined to which, so you review
 those by hand (night.py asks, or edit learned.csv).
 
+It reads and writes the files directly: stop server.py and night.py first, so no other write is lost.
+Each link is added on its own, the others in the file are never rewritten.
+
 Run (the autofill environment):  python autofill_prototype/rebuild_links.py
 """
 import os
@@ -61,7 +64,8 @@ def main():
         if night.pair_key(*link) not in seen:
             seen.add(night.pair_key(*link))
             wanted.append(link)
-    storage.write_links(have + wanted)
+    for link in wanted:
+        storage.add_link(*link)
     logger.info("%d links were there, %d added", len(have), len(wanted))
     for root, pieces in unconnected_groups(store.learned, storage.read_links()):
         logger.info("group %s is not connected by links; review by hand:", root)

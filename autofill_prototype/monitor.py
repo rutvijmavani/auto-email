@@ -91,7 +91,8 @@ def train_not_same(store, wording, also=()):
     """The pairs Quora matched for this wording, and the others it was joined to (also), are trained as
     "not same" at the next night run."""
     saved = list(dict.fromkeys(store.picked_saved(wording) + list(also)))
-    pairs = [r for r in store.storage.read_pairs() if r["new"] == wording and r["saved"] in saved]
+    kept = {s.lower() for s in saved}   # wordings are the same question whatever their capitals
+    pairs = [r for r in store.storage.read_pairs() if r["new"].lower() == wording.lower() and r["saved"].lower() in kept]
     for r in pairs:
         r["admin"], r["learned"] = "different", ""
     if pairs:

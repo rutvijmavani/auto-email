@@ -13,7 +13,7 @@ import re
 
 
 def _words(name):
-    return re.findall(r"[a-z0-9]+", name.lower())
+    return re.findall(r"[^\W_]+", name.lower())
 
 
 def _flat(name):

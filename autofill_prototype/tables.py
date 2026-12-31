@@ -286,6 +286,8 @@ class Store:
         if clash and (derived.is_derived(keep) or derived.is_derived(drop)):
             return "not joined: a worked-out answer (%s) cannot be blanked, fix it in the lists" % (
                 keep if derived.is_derived(keep) else drop)
+        if derived.is_derived(keep) and not va and vb:   # a worked-out answer cannot take a stored one
+            return "not joined: %s is worked out from the lists, so the answer of the other question would be lost" % keep
         # The surviving answer is saved first, with the origin it came from, then the wordings move, and only
         # then is the dropped answer cleared: a failure in between never loses an answer.
         self.set_value(keep, "" if clash else va or vb, origin=None if clash else self.origins.get(keep if va else drop))
@@ -327,6 +329,9 @@ class Store:
         if link is None:
             return "they share an answer through other questions, with no link between them: review them by hand"
         side = link_groups.connected(link[0], [x for x in links if x != link])
+        if link[1].lower() not in side and self._returns_to_seed(side):
+            return ("one of them is on the seed list, so it would go back to its seeded root when the data loads: "
+                    "take it off the list (AUTOFILL_SEED_WORDINGS) first")
         if link[1].lower() in side:
             self.storage.remove_link(*link)
             return "that link is removed, but they are still joined through other questions: review them by hand"
@@ -346,6 +351,15 @@ class Store:
             note += ("; it is on the seed list, so it goes back to its seeded root when the data loads: "
                      "take it off the list (AUTOFILL_SEED_WORDINGS) by hand if it is wrong")
         return note
+
+    def _returns_to_seed(self, moving):
+        """True when moving these wordings would be undone at the next load: one seeded wording alone on a blank
+        root goes back to its seeded root (seed_wordings.apply), unless it takes the answer with it."""
+        rows = [r for r in self.learned if r["wording"].lower() in moving]
+        if len(rows) != 1 or not seed_wordings.is_seeded(rows[0]["wording"]):
+            return False
+        origin = self.origins.get(rows[0]["root"], {})
+        return origin.get("written_by", "").lower() not in moving
 
     def _move_to_new_root(self, moving):
         """These wordings (lower case) leave their group for one new, blank root; the answer stays with the old
@@ -370,7 +384,8 @@ class Store:
 
     def picked_saved(self, wording):
         """The stored questions Quora matched this wording to when it was filled (the pairs marked picked)."""
-        return [r["saved"] for r in self.storage.read_pairs() if r["new"] == wording and r.get("picked") == "yes"]
+        return [r["saved"] for r in self.storage.read_pairs() if r["new"].lower() == wording.lower()
+                and r.get("picked") == "yes"]
 
     # ------------------------------------------------------------------ suspended links (4.3)
     def can_suspend(self, wording):
