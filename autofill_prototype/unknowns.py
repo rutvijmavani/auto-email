@@ -143,6 +143,8 @@ class Unknowns:
         self.path = path
         self.notify = notify   # notify(subject, text): sends the email
         self.lock = threading.Lock()
+        self.pending = {}   # signature -> the record whose email was not sent yet: tried again when it recurs
+        self.sending = set()   # signatures with an email under way
         self.seen = self._load()
 
     def _load(self):
@@ -150,15 +152,24 @@ class Unknowns:
         and its line is ended, so the next record starts on a line of its own."""
         if not os.path.exists(self.path):
             return set()
-        seen, unreadable = set(), 0
+        seen, unreadable, emailed = set(), 0, set()
         with open(self.path, encoding="utf-8") as f:
             for line in f:
                 if not line.strip():
                     continue
                 try:
-                    seen.add(json.loads(line)["signature"])
+                    saved = json.loads(line)
+                    signature = saved["signature"]
                 except (ValueError, KeyError, TypeError):
                     unreadable += 1
+                    continue
+                seen.add(signature)
+                if saved.get("emailed"):   # the line written once the email went out
+                    emailed.add(signature)
+                else:
+                    self.pending[signature] = saved
+        for signature in emailed:
+            self.pending.pop(signature, None)
         if unreadable:
             logger.warning("%d unreadable record(s) in %s were left out", unreadable, self.path)
         with open(self.path, "rb+") as f:
@@ -173,18 +184,38 @@ class Unknowns:
         """Keeps a new shape and emails it; says whether it was new."""
         record = _clean(body)
         record["signature"] = _signature(record)
+        signature = record["signature"]
         with self.lock:
-            if record["signature"] in self.seen:
-                return False
-            os.makedirs(os.path.dirname(self.path), exist_ok=True)
-            with open(self.path, "a", encoding="utf-8") as f:
-                f.write(json.dumps(record) + "\n")
-            self.seen.add(record["signature"])
-        logger.info("new page shape on %s (%s): kept in %s, emailing", record["host"], record["what"], self.path)
-        # the email is slow and may fail: neither may hold up the fill
-        threading.Thread(target=self._email, args=(record,), daemon=True).start()
-        return True
+            new = signature not in self.seen
+            if new:
+                self._append(record)
+                self.seen.add(signature)
+                self.pending[signature] = record
+            to_send = self.pending.get(signature) if signature not in self.sending else None
+            if to_send:
+                self.sending.add(signature)
+        if new:
+            logger.info("new page shape on %s (%s): kept in %s, emailing", record["host"], record["what"], self.path)
+        # the email is slow and may fail: neither may hold up the fill. A shape whose email failed is tried
+        # again each time it comes back, until one goes out.
+        if to_send:
+            threading.Thread(target=self._email, args=(to_send,), daemon=True).start()
+        return new
+
+    def _append(self, entry):
+        os.makedirs(os.path.dirname(self.path), exist_ok=True)
+        with open(self.path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(entry) + "\n")
 
     def _email(self, record):
-        sent = self.notify("Autofill: new page shape on %s" % record["host"], email_text(record))
+        signature = record["signature"]
+        sent = False
+        try:
+            sent = self.notify("Autofill: new page shape on %s" % record["host"], email_text(record))
+        finally:
+            with self.lock:
+                self.sending.discard(signature)
+                if sent:
+                    self.pending.pop(signature, None)
+                    self._append({"signature": signature, "emailed": True})   # a restart does not send it again
         logger.info("email about the page shape on %s: %s", record["host"], "sent" if sent else "NOT sent (see the warning above)")

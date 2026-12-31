@@ -186,6 +186,11 @@ class Matcher:
                 answer.update(value=value, root=root if value else "",
                               how=answer["how"] if value else "no match: joined answers differ")
 
+    @staticmethod
+    def shown_unchanged(answer, value):
+        """The box was filled and still shows what the fill put there (the extension sends it as `from`)."""
+        return bool(answer.get("filled")) and clean(value).lower() == clean(answer.get("from")).lower()
+
     def implies(self, pairs):
         scores = np.exp(np.array(self.nli.predict(pairs, batch_size=8, show_progress_bar=False)))
         return (scores / scores.sum(axis=1, keepdims=True))[:, self.entails].tolist()
@@ -236,8 +241,9 @@ class Matcher:
                     self.store.save_learned()
                     for saved_wording in saved_wordings:
                         self.store.storage.add_link(row["wording"], saved_wording)
-            elif not same_value(value, self.store.value(root), longer_ok=bool(a.get("filled"))):   # a longer text
-                # counts as the stored answer only when this box was filled from it: otherwise the user wrote it
+            elif not same_value(value, self.store.value(root), longer_ok=self.shown_unchanged(a, value)):
+                # a longer text counts as the stored answer only when this box was filled from it and still shows
+                # what the fill left there (a dropdown's longer option); text typed over it is the user's own
                 self.store.save_learned()   # the wording must exist before the answer can remember it
                 self.store.set_value(root, value, row["wording"])
             self.store.save_learned()

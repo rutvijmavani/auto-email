@@ -25,10 +25,12 @@ def import_files(files, database, check=True):
     Returns how many profile answers, wordings, links and pairs each side has afterwards."""
     profile, learned, pairs = files.read_profile(), files.read_learned(), files.read_pairs()
     links = files.read_links()
-    roots = translate_roots(learned, database.read_learned())   # all of it decided before anything is written
+    origins = files.read_origins()
+    # all of it decided before anything is written
+    roots = translate_roots(learned, database.read_learned(), database.read_profile(), [*profile, *origins])
     learned = [dict(r, root=roots.get(r["root"], r["root"])) for r in learned]
     profile = {roots.get(root, root): value for root, value in profile.items()}
-    origins = {roots.get(root, root): origin for root, origin in files.read_origins().items()}
+    origins = {roots.get(root, root): origin for root, origin in origins.items()}
     database.write_learned(learned)  # the wordings first: an answer's origin and a pair point at wordings
     # Answers already in the database that the files do not hold stay (a first import must not wipe what the
     # website saved since); an answer in both takes the file's value and the file's origin (4.2). The read, the
@@ -47,29 +49,36 @@ def import_files(files, database, check=True):
     return counts
 
 
-def translate_roots(learned, existing):
+def translate_roots(learned, existing, database_keys=(), file_keys=()):
     """{the files' root: the root it gets in the database}, for the roots that change; the others are not in it.
     A wording the database already has keeps its root there (write_learned would move it and bump the mapping
     version, changing what users already fill), so the files' root of that wording becomes the database's, and
     the profile answers and origins under it follow. A new question root (q7) the database already uses for
     another group gets a free number. ValueError, before anything is written, when the two cannot be
-    reconciled: one file root split over two database roots, or two file roots landing on one."""
+    reconciled: one file root split over two database roots (the wordings that keep their root count too), or
+    two file roots landing on one. database_keys / file_keys: the profile answers (and origins) of each side;
+    their names are taken like the wordings' roots, as Store.next_root takes them."""
     in_database = {r["wording"]: r["root"] for r in existing}
-    roots = {}
+    homes = {}   # file root -> the roots its wordings have in the database
     for r in learned:
         theirs = in_database.get(r["wording"])
-        if theirs is not None and theirs != r["root"] and roots.setdefault(r["root"], theirs) != theirs:
-            raise ValueError("the wordings of %r are in different groups in the database (%r and %r)"
-                             % (r["root"], roots[r["root"]], theirs))
-    in_file = list(dict.fromkeys(r["root"] for r in learned))
-    claimed = {r["root"] for r in learned if in_database.get(r["wording"]) == r["root"]}
-    taken = set(in_database.values()) | set(in_file) | set(roots.values())
+        if theirs is not None:
+            homes.setdefault(r["root"], set()).add(theirs)
+    for root, theirs in homes.items():
+        if len(theirs) > 1:
+            raise ValueError("the wordings of %r are in different groups in the database (%s)"
+                             % (root, ", ".join(sorted(theirs))))
+    roots = {root: next(iter(theirs)) for root, theirs in homes.items() if root not in theirs}
+    in_file = list(dict.fromkeys([*(r["root"] for r in learned), *file_keys]))
+    claimed = {root for root, theirs in homes.items() if root in theirs}
+    used_in_database = set(in_database.values()) | set(database_keys)
+    taken = used_in_database | set(in_file) | set(roots.values())
     numbers = [n for n in map(tables.question_number, taken) if n is not None]
     free = max(numbers, default=0)
     for root in in_file:
         if root in roots or tables.question_number(root) is None:
             continue
-        if root in set(in_database.values()) and root not in claimed:   # the database's q7 is another group
+        if root in used_in_database and root not in claimed:   # the database's q7 is another group
             free += 1
             roots[root] = "q%d" % free
     landing = [roots.get(root, root) for root in in_file]

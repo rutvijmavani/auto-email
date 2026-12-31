@@ -58,6 +58,14 @@ def mark_passed(run):
     return True
 
 
+def clear_passed():
+    """The candidate's check no longer counts (it failed when it was checked again)."""
+    try:
+        os.remove(os.path.join(CANDIDATE, PASSED_FILE))
+    except FileNotFoundError:
+        pass
+
+
 def passed(folder):
     return os.path.exists(os.path.join(folder, PASSED_FILE))
 

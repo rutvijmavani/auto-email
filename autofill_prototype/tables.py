@@ -99,7 +99,7 @@ def same_value(shown, stored, longer_ok=True):
     if a == b:
         return True
     digits = [re.sub(r"\D", "", x) for x in (a, b)]
-    if len(digits[1]) >= 7 and not re.search(r"[a-z]", a + b):
+    if min(len(d) for d in digits) >= 7 and not re.search(r"[a-z]", a + b):   # both are phone numbers
         return digits[0].endswith(digits[1]) or digits[1].endswith(digits[0])
     # a longer dropdown option starts with the stored text and goes on at a word boundary ("10" is not "1")
     return longer_ok and a.startswith(b) and (len(a) == len(b) or not (b[-1].isalnum() and a[len(b)].isalnum()))
@@ -382,15 +382,31 @@ class Store:
     def leave_group(self, wording):
         """The monitor's "different": the links this wording was joined by are removed, and it leaves with
         whatever is still linked to it."""
-        own = [(n, s) for n, s in self.storage.read_links() if n.lower() == wording.lower()]
-        left = [x for x in self.storage.read_links() if x not in own]
-        note = self._move_to_new_root(link_groups.connected(wording, left))
+        refusal = self.cannot_leave(wording)
+        if refusal:
+            return refusal   # nothing is changed
+        own, moving = self._leaving(wording)
+        note = self._move_to_new_root(moving)
         for new, saved in own:   # the links go after the move (see split)
             self.storage.remove_link(new, saved)
         if seed_wordings.is_seeded(wording):
             note += ("; it is on the seed list, so it goes back to its seeded root when the data loads: "
                      "take it off the list (AUTOFILL_SEED_WORDINGS) by hand if it is wrong")
         return note
+
+    def _leaving(self, wording):
+        """(the links this wording was joined by, the wordings (lower case) that leave with it)."""
+        links = self.storage.read_links()
+        own = [(n, s) for n, s in links if n.lower() == wording.lower()]
+        return own, link_groups.connected(wording, [x for x in links if x not in own])
+
+    def cannot_leave(self, wording):
+        """Why leave_group would be undone at the next load (a seeded wording alone on a blank root goes back to
+        its seeded root, as in split); "" when it can leave."""
+        if self._returns_to_seed(self._leaving(wording)[1]):
+            return ("it is on the seed list, so it would go back to its seeded root when the data loads: "
+                    "take it off the list (AUTOFILL_SEED_WORDINGS) first; its link stays suspended until then")
+        return ""
 
     def _returns_to_seed(self, moving):
         """True when moving these wordings would be undone at the next load: one seeded wording alone on a blank

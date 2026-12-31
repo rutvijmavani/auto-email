@@ -110,9 +110,18 @@ class LogShipper:
             end = chunk.rfind(b"\n") + 1   # a line still being written is left for the next round
             if end or len(chunk) < self.limit:
                 return chunk[:end], offset + end
+            # A record longer than the batch size, which a 413 may have halved: one within the configured
+            # maximum is sent alone.
+            f.seek(offset)
+            whole = f.read(settings.MAX_BYTES)
+            newline = whole.find(b"\n")
+            if newline >= 0:
+                return whole[:newline + 1], offset + newline + 1
+            if len(whole) < settings.MAX_BYTES:
+                return b"", offset   # the end of that record is not written yet
             # One record longer than a whole request cannot be sent intact (the receiver would refuse the
             # request or drop the cut record), so it is skipped; it must not block every line after it.
-            position = offset + len(chunk)
+            position = offset + len(whole)
             while True:
                 more = f.read(self.limit)
                 if not more:
@@ -123,7 +132,7 @@ class LogShipper:
                     break
                 position += len(more)
         self.logger.warning("a log line of %d bytes is longer than one request (%d) and was not sent to the VM",
-                            skipped - offset, self.limit)
+                            skipped - offset, settings.MAX_BYTES)
         return b"", skipped
 
     def ship_once(self):
@@ -176,11 +185,17 @@ class LogShipper:
 
     def _send_and_save(self, inode, offset, end, body):
         if not self._send(body, "%d:%d:%d:%d" % (inode, self.generation, offset, end)):   # same lines, same id
-            if self.too_big and len(body) > settings.MIN_BYTES:
+            several = body.count(b"\n") > 1
+            if self.too_big and several and len(body) > settings.MIN_BYTES:
                 # Refused by size, so certainly not written: the same lines are rebuilt in smaller batches
                 # (whole lines, new ids) from the same start; the pending end is dropped from the state.
                 self.limit = max(settings.MIN_BYTES, len(body) // 2)
                 self._save(inode, offset)
+                return True
+            if self.too_big and not several:   # one record alone is refused: it must not block the lines after it
+                self.logger.warning("a log line of %d bytes was refused by the receiver as too large and was not "
+                                    "sent to the VM", len(body))
+                self._save(inode, end)
                 return True
             return False
         self._save(inode, end)

@@ -324,6 +324,22 @@ def email_waiting(rows):
     notify.send("Autofill: %d pair(s) wait for your answer" % (len(mismatches) + len(failed)), body)
 
 
+def failed_keys(rows):
+    """The pairs the last check got wrong that still wait for you, as pair keys."""
+    return {pair_key(f["a"], f["b"]) for f in failed_waiting(tables.read(FAILED), rows)}
+
+
+def email_new_failed(rows, emailed):
+    """After the check of this run: the wrong pairs it found, which the first email could not list (`emailed`:
+    the keys that email had)."""
+    failed = [f for f in failed_waiting(tables.read(FAILED), rows) if pair_key(f["a"], f["b"]) not in emailed]
+    if not failed:
+        return
+    body = mismatch_report.text([], [dict(f, model_says=model_verdict(f)) for f in failed])
+    print("\n%s" % body)
+    notify.send("Autofill: %d new wrong pair(s) wait for your answer" % len(failed), body)
+
+
 def review_failed():
     """Ask about the pairs the last check got wrong. Returns True when you typed q: the run stops."""
     failed = tables.read(FAILED)
@@ -508,18 +524,37 @@ def train_again(scores, pairs):
     tables.save_pair_columns(failed, "learned")
 
 
+def go_live(used, why, run, record):
+    """Promotes the candidate `run` saved when its check passed (used) and records the result.
+    Returns (used, why) as they stand afterwards."""
+    stamp = model_store.promote(run) if used else None   # the candidate goes live; its pairs get the model's stamp
+    if used and stamp is None:
+        print("another run saved over this run's candidate, so nothing was promoted; the next run decides")
+        used, why = False, "the candidate was replaced before it could go live"
+    record(used, why, stamp or time.strftime("candidate %Y-%m-%d %H:%M"))
+    return used, why
+
+
 def resume_passed_candidate():
     """Nothing is left to train. A candidate whose check passed but was never promoted (the run was stopped
-    between marking its pairs and promoting it) goes live now; a candidate that did not pass never does."""
+    between marking its pairs and promoting it) is checked again against the live model on today's questions
+    (your answers may have changed since) and goes live only if it passes now."""
     if not (model_store.has(model_store.CANDIDATE) and model_store.passed(model_store.CANDIDATE)):
         print("nothing new to learn")
         return
-    stamp = model_store.promote(model_store.stamp_of_run(model_store.CANDIDATE))
-    if stamp is None:
-        print("nothing new to learn")
-        return
-    print("a candidate that passed its check was never promoted (the earlier run stopped): it is live now "
-          "(%s). Its check result was not recorded again. Restart server.py to use it." % stamp)
+    m = matching.Matcher()
+    pairs = check_pairs(m)
+    before = judge(m, pairs)
+    m.quora = matching.load_quora(model_store.CANDIDATE)
+    after = judge(m, pairs)
+    print("a candidate that passed its check was never promoted (the earlier run stopped): checking it again")
+    used, why, record = report(before, after, pairs, m.version)
+    used, why = go_live(used, why, model_store.stamp_of_run(model_store.CANDIDATE), record)
+    if used:
+        print("it is live now. Restart server.py to use it.")
+    else:
+        model_store.clear_passed()   # it is not resumed again; the next run trains on from it
+        print("NOT used: %s. Your current model stays live." % why)
 
 
 def main():
@@ -538,6 +573,7 @@ def run_night():
         r.setdefault("admin", "")
     label(rows)
     email_waiting(rows)   # before you are asked anything, so the email lists everything that waits
+    emailed = failed_keys(rows)
     if review_failed():
         return
     rows = tables.read_pairs()   # review_failed saved your answers
@@ -583,6 +619,10 @@ def run_night():
         print("  pass %d done" % (epoch + 1), flush=True)
 
     after = judge(m, pairs)
+    if not np.isfinite(after).all():   # the weights diverged: nothing is saved, so the last good candidate stays
+        print("training made the model give scores that are not numbers: the candidate is NOT saved and these "
+              "pairs stay unlearned. Lower AUTOFILL_LR and run again.")
+        return
     used, why, record = report(before, after, pairs, m.version)
     run = model_store.save_candidate(q)   # pass or fail: the trained work is kept in the one candidate slot
     if used:
@@ -590,12 +630,9 @@ def run_night():
     for r in todo:
         r["learned"] = model_store.CANDIDATE_STAMP
     tables.save_pair_columns(todo, "learned")
-    stamp = model_store.promote(run) if used else None   # the candidate goes live; its pairs get the model's stamp
-    if used and stamp is None:
-        print("another run saved over this run's candidate, so nothing was promoted; the next run decides")
-        used, why = False, "the candidate was replaced before it could go live"
-    record(used, why, stamp or time.strftime("candidate %Y-%m-%d %H:%M"))
+    used, why = go_live(used, why, run, record)
     train_again(after, pairs)
+    email_new_failed(tables.read_pairs(), emailed)   # the wrong pairs of this check, before you are asked about them
     review_failed()  # your answers here are trained the next run
     if used:
         print("saved. Restart server.py to use the new model. To undo: reset_training.py previous")

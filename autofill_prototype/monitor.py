@@ -80,6 +80,9 @@ def decide(store, wording, verdict):
     blank answer. Either way its counts start again from zero."""
     note = "link restored"
     if verdict == "different":
+        refusal = store.cannot_leave(wording)
+        if refusal:   # nothing is trained, separated or restored: the wording stays suspended
+            return refusal
         joined = [saved for new, saved in store.storage.read_links() if new.lower() == wording.lower()]
         train_not_same(store, wording, joined)   # every join the decision removes, trained first: if it fails the links stay
         note = store.leave_group(wording)
