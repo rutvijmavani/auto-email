@@ -90,8 +90,9 @@ def clean(text):
     return re.sub(r"\s+", " ", (text or "").replace("*", "")).strip()
 
 
-def same_value(shown, stored):
-    """The form may reformat a phone number or show a longer dropdown option than the stored text."""
+def same_value(shown, stored, longer_ok=True):
+    """The form may reformat a phone number or show a longer dropdown option than the stored text.
+    longer_ok=False: a longer text is not accepted as the same (the user typed it; it is an answer of its own)."""
     a, b = clean(shown).lower(), clean(stored).lower()
     if not b:
         return False
@@ -99,7 +100,7 @@ def same_value(shown, stored):
     if len(digits[1]) >= 7 and not re.search(r"[a-z]", a + b):
         return digits[0].endswith(digits[1]) or digits[1].endswith(digits[0])
     # a longer dropdown option starts with the stored text and goes on at a word boundary ("10" is not "1")
-    return a.startswith(b) and (len(a) == len(b) or not (b[-1].isalnum() and a[len(b)].isalnum()))
+    return longer_ok and a.startswith(b) and (len(a) == len(b) or not (b[-1].isalnum() and a[len(b)].isalnum()))
 
 
 def equivalent(x, y):
@@ -173,6 +174,9 @@ class FileStorage:
 
     def save_pair_columns(self, changed, column):
         save_pair_columns(changed, column)
+
+    def add_pairs(self, rows):
+        add_pairs(rows)
 
     # The wording monitor (11.7): one row per user and wording.
     def count_monitor(self, events):
@@ -326,6 +330,10 @@ class Store:
         roots = dict.fromkeys(self.root_of.get(w.lower()) for w in [wording, *others])
         values = [v for v in (self.stored(r) for r in roots if r) if v]
         clash = any(not equivalent(x, y) for x in values for y in values)
+        if clash and any(r and derived.is_derived(r) for r in roots):
+            # A worked-out answer is read-only: it can neither be blanked nor share a fought-over answer. Nothing
+            # is joined (nothing changed yet); True makes the caller leave this question blank.
+            return True
         for other in others:
             self.join(wording, other)
         root = self.root_of[wording.lower()]

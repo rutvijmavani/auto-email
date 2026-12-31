@@ -56,18 +56,21 @@ def unconnected_groups(learned, links):
 def main():
     init_logging("autofill_rebuild_links")
     storage = tables.FileStorage()
-    store = tables.Store(storage)
+    # The wordings as stored, not through a Store: loading one applies the seed list and can move roots, and the
+    # report must describe the rows that are really saved.
+    learned = storage.read_learned()
+    root_of = {r["wording"].lower(): r["root"] for r in learned}
     have = storage.read_links()
     seen = {night.pair_key(*link) for link in have}   # a pair is one link whichever way round it was stored
     wanted = []
-    for link in links_from_pairs(storage.read_pairs(), store.root_of):
+    for link in links_from_pairs(storage.read_pairs(), root_of):
         if night.pair_key(*link) not in seen:
             seen.add(night.pair_key(*link))
             wanted.append(link)
     for link in wanted:
         storage.add_link(*link)
     logger.info("%d links were there, %d added", len(have), len(wanted))
-    for root, pieces in unconnected_groups(store.learned, storage.read_links()):
+    for root, pieces in unconnected_groups(learned, storage.read_links()):
         logger.info("group %s is not connected by links; review by hand:", root)
         for piece in pieces:
             logger.info("    piece: %s", " | ".join(piece))

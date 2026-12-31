@@ -35,7 +35,8 @@ def places(kind):
 
 def place(text, kind):
     """The code the text names, or None. "(US) New Jersey", "NJ - New Jersey", "United States +1"."""
-    bare = re.sub(r"\([^)]*\)|\+\d[\d-]*", " ", text or "")
+    # [^()]*: a scan for the closing bracket stops at the next opening one, so a text of many "(" stays linear.
+    bare = re.sub(r"\([^()]*\)|\+\d[\d-]*", " ", text or "")
     codes = {places(kind).get(key(part)) for part in re.split(r"\s[-–—]\s", bare) if key(part)}
     # every part must name the same place: "Newark - New Jersey" is not the state
     return codes.pop() if len(codes) == 1 else None

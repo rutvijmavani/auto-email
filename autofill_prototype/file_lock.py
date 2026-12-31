@@ -49,7 +49,8 @@ def exclusive(path, busy_message):
 @contextlib.contextmanager
 def waiting(path, busy_message):
     """Like exclusive(), but waits (up to WAIT_SECONDS) for the other process to let go: for a short
-    read-change-write of a shared file, held only for that."""
+    read-change-write of a shared file, held only for that. TimeoutError(busy_message) when it never lets go
+    (not SystemExit: a server request must be able to answer with an error)."""
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     with open(path, "a+b") as f:
         deadline = time.monotonic() + WAIT_SECONDS
@@ -60,7 +61,7 @@ def waiting(path, busy_message):
                 break
             except OSError:
                 if time.monotonic() >= deadline:
-                    raise SystemExit(busy_message)
+                    raise TimeoutError(busy_message)
                 time.sleep(POLL_SECONDS)
         try:
             yield

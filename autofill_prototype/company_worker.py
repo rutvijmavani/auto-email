@@ -26,13 +26,13 @@ def windows(model, text):
 
 
 def count(model, text):
-    """Every window is read, so nothing is cut off."""
+    """Every window is read, so nothing is cut off. A name counts once per window (one mention repeated inside
+    a window is still one), and the windows add up."""
     counts = {}
     for window in windows(model, text):
-        for found in model.predict_entities(window, [LABEL], threshold=THRESHOLD):
-            name = found["text"].strip()
-            if name:
-                counts[name] = counts.get(name, 0) + 1
+        names = {found["text"].strip() for found in model.predict_entities(window, [LABEL], threshold=THRESHOLD)}
+        for name in sorted(names - {""}):
+            counts[name] = counts.get(name, 0) + 1
     return counts
 
 

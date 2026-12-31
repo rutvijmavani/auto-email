@@ -236,7 +236,8 @@ class Matcher:
                     self.store.save_learned()
                     for saved_wording in saved_wordings:
                         self.store.storage.add_link(row["wording"], saved_wording)
-            elif not same_value(value, self.store.value(root)):
+            elif not same_value(value, self.store.value(root), longer_ok=bool(a.get("filled"))):   # a longer text
+                # counts as the stored answer only when this box was filled from it: otherwise the user wrote it
                 self.store.save_learned()   # the wording must exist before the answer can remember it
                 self.store.set_value(root, value, row["wording"])
             self.store.save_learned()

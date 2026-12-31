@@ -13,6 +13,10 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 
 def errors(scores, pairs, threshold):
     """(wrong fills, misses): a "same" for a pair that should differ, and a "different" for one that should be same."""
+    # A score that is not a finite number (NaN, infinity) is a broken model, not a result: it must not be
+    # counted as "no error" on its way to the promotion decision.
+    if not all(np.isfinite(s) for s in scores):
+        raise ValueError("the model gave a score that is not a finite number")
     # int(): the scores are NumPy values, and the database driver cannot store a NumPy integer.
     return (int(sum(s >= threshold and not same for s, (_, _, same) in zip(scores, pairs))),
             int(sum(same and s < threshold for s, (_, _, same) in zip(scores, pairs))))

@@ -4,6 +4,7 @@ LISTS_OF_OBJECTS = {"/fill": "questions", "/save": "answers"}   # the list every
 TEXT_FIELDS = ("company", "label", "text", "value", "root")
 LIST_FIELDS = ("options", "candidates", "titles")
 ITEM_TEXT_FIELDS = ("label", "value", "from", "method", "root")   # in each question or answer, when present
+ITEM_FLAG_FIELDS = {"/fill": ("sign",), "/save": ("filled", "kept")}   # true or false when present
 
 
 def _is_list_of_objects(value):
@@ -50,6 +51,9 @@ def problem(path, body):
             for field in ITEM_TEXT_FIELDS:
                 if item.get(field) is not None and not isinstance(item[field], str):
                     return "'%s' of every item in '%s' must be text" % (field, key)
+            for field in ITEM_FLAG_FIELDS.get(path, ()):
+                if item.get(field) is not None and not isinstance(item[field], bool):
+                    return "'%s' of every item in '%s' must be true or false" % (field, key)
     if path == "/step" and body.get("click") is not None and not isinstance(body["click"], dict):
         return "'click' must be an object"
     if path == "/log" and body.get("level") is not None and not isinstance(body["level"], str):

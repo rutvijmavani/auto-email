@@ -166,7 +166,14 @@ class PostgresStorage:
         with get_conn() as conn:
             current = {r["text"]: (r["root_id"], bool(r["suspended"])) for r in
                        conn.execute("SELECT text, root_id, suspended FROM autofill_wording").fetchall()}
-            added = [(r["wording"], r["root"], bool(r.get("suspended"))) for r in rows if r["wording"] not in current]
+            # One wording is one text whatever its case (the Store reads it that way): a case variant of a
+            # stored or earlier wording is not added as a second one.
+            known = {t.lower() for t in current}
+            added = []
+            for r in rows:
+                if r["wording"].lower() not in known:
+                    known.add(r["wording"].lower())
+                    added.append((r["wording"], r["root"], bool(r.get("suspended"))))
             moved = [r for r in rows if r["wording"] in current and current[r["wording"]][0] != r["root"]]
             flagged = [r for r in rows if r["wording"] in current and "suspended" in r
                        and bool(r["suspended"]) != current[r["wording"]][1]]
@@ -188,8 +195,9 @@ class PostgresStorage:
         """Two questions were joined: the link says who was joined to whom, so a wrong join can be undone."""
         with get_conn() as conn:
             conn.execute(
-                """INSERT INTO autofill_link (new_wording_id, saved_wording_id)
-                   SELECT n.wording_id, s.wording_id FROM autofill_wording n, autofill_wording s
+                """INSERT INTO autofill_link (new_wording_id, saved_wording_id, status)
+                   SELECT n.wording_id, s.wording_id, CASE WHEN n.suspended THEN 'suspended' ELSE 'in use' END
+                   FROM autofill_wording n, autofill_wording s
                    WHERE n.text = %s AND s.text = %s AND n.wording_id <> s.wording_id
                    ON CONFLICT DO NOTHING""", (new, saved))
 
@@ -261,7 +269,7 @@ class PostgresStorage:
                        last_to     = COALESCE(EXCLUDED.last_to, m.last_to),
                        last_method = COALESCE(EXCLUDED.last_method, m.last_method)""",
                 [(self.user_id, 1 if e["changed"] else 0, e["from"] if e["changed"] else None,
-                  e["to"] if e["changed"] else None, (e["method"] or None) if e["changed"] else None,
+                  e["to"] if e["changed"] else None, e["method"] if e["changed"] else None,
                   e["wording"]) for e in events])
 
     def read_monitor(self):
@@ -284,6 +292,11 @@ class PostgresStorage:
     def save_pair_columns(self, changed, column):
         """Rows come from read_pairs, so each has every column: write_pairs updates them whole."""
         self.write_pairs(changed)
+
+    def add_pairs(self, rows):
+        """Rows whose (new, saved) pair is not there yet; a pair that is there is left as it is."""
+        known = {(r["new"], r["saved"]) for r in self.read_pairs()}
+        self.write_pairs([r for r in rows if (r["new"], r["saved"]) not in known])
 
     def read_pairs(self):
         with get_conn() as conn:

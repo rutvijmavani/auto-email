@@ -8,6 +8,7 @@ are sent once the VM answers. With no address set (log_ship_settings.URL) nothin
 import json
 import os
 import threading
+import urllib.error
 import urllib.request
 
 import log_ship_settings as settings
@@ -34,6 +35,8 @@ class LogShipper:
         self.post = post
         self.down = False   # said once when the VM cannot be reached, once when it is back
         self.generation = 0   # counts the times the followed file was emptied; part of every batch id
+        self.limit = settings.MAX_BYTES   # the most bytes of one request; halved when the receiver says 413
+        self.too_big = False   # the last send was refused by the receiver as too large (HTTP 413)
 
     # -- where we stopped ---------------------------------------------------
     def _load(self):
@@ -103,15 +106,15 @@ class LogShipper:
             if os.fstat(f.fileno()).st_ino != inode:
                 return None
             f.seek(offset)
-            chunk = f.read(settings.MAX_BYTES)
+            chunk = f.read(self.limit)
             end = chunk.rfind(b"\n") + 1   # a line still being written is left for the next round
-            if end or len(chunk) < settings.MAX_BYTES:
+            if end or len(chunk) < self.limit:
                 return chunk[:end], offset + end
             # One record longer than a whole request cannot be sent intact (the receiver would refuse the
             # request or drop the cut record), so it is skipped; it must not block every line after it.
             position = offset + len(chunk)
             while True:
-                more = f.read(settings.MAX_BYTES)
+                more = f.read(self.limit)
                 if not more:
                     return b"", offset   # the end of that record is not written yet
                 newline = more.find(b"\n")
@@ -120,7 +123,7 @@ class LogShipper:
                     break
                 position += len(more)
         self.logger.warning("a log line of %d bytes is longer than one request (%d) and was not sent to the VM",
-                            skipped - offset, settings.MAX_BYTES)
+                            skipped - offset, self.limit)
         return b"", skipped
 
     def ship_once(self):
@@ -149,7 +152,11 @@ class LogShipper:
                 return False
             if body is not None:
                 return self._send_and_save(inode, offset, pending_end, body)
-            self._save(inode, offset)   # the lines are gone (too short): nothing to repeat
+            # The file is shorter than the batch end: it was emptied and has grown again, so the saved offset
+            # means nothing now. Start over as a new generation of batch ids.
+            self.generation += 1
+            offset = 0
+            self._save(inode, 0)
         read = self._read(path, offset, inode)
         if read is None:   # rotated between the look-up and the open: the next round looks again
             return False
@@ -167,16 +174,24 @@ class LogShipper:
 
     def _send_and_save(self, inode, offset, end, body):
         if not self._send(body, "%d:%d:%d:%d" % (inode, self.generation, offset, end)):   # same lines, same id
+            if self.too_big and len(body) > settings.MIN_BYTES:
+                # Refused by size, so certainly not written: the same lines are rebuilt in smaller batches
+                # (whole lines, new ids) from the same start; the pending end is dropped from the state.
+                self.limit = max(settings.MIN_BYTES, len(body) // 2)
+                self._save(inode, offset)
+                return True
             return False
         self._save(inode, end)
         return True
 
     def _send(self, body, batch_id):
+        self.too_big = False
         try:
             ok = self.post(self.url, body, batch_id)
         except Exception as e:   # the VM or the link is down: try again next round
             ok = False
             reason = repr(e)
+            self.too_big = isinstance(e, urllib.error.HTTPError) and e.code == 413
         else:
             reason = "the VM refused them"
         if not ok and not self.down:

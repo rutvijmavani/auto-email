@@ -189,6 +189,7 @@ def review_suspended():
         if not answer:
             continue
         verdict = "same" if answer == "s" else "different"
+        store.load()   # you may have taken minutes to answer: the server has saved and filled meanwhile
         print("  " + monitor.decide(store, e["wording"], verdict))   # a "different" also trains the pairs as not same
     return False
 
@@ -442,7 +443,11 @@ def report(before, after, pairs, old_model):
     """Prints old against new. Returns (may the new model be used, why, record): record(went_live, why, new_model) writes the
     check run row (11.5) once the result is final, so the row never says "went live" for a model that did not."""
     show_failed(before, after, pairs)
-    old, new = (check_run.errors(s, pairs, matching.THRESHOLD) for s in (before, after))
+    try:
+        old, new = (check_run.errors(s, pairs, matching.THRESHOLD) for s in (before, after))
+    except ValueError as e:   # a score that is not a number: the new model is not used and nothing is recorded
+        print("\n  %s: the new model is not used." % e)
+        return False, str(e), lambda went_live, reason, new_model: None
     print("\ncheck on %d pairs             old -> new" % len(pairs))
     print("  wrong fills                 %3d -> %d" % (old[0], new[0]))
     print("  misses                      %3d -> %d" % (old[1], new[1]))
