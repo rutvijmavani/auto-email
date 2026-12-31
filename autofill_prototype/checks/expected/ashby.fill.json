@@ -19,7 +19,8 @@
   "exp1": false,
   "exp2": false,
   "exp3": true,
-  "heard": true,
+  "heard=a": false,
+  "heard=b": true,
   "name": "Sam Rivera",
   "yesno-3": "Yes",
   "yesno-4": ""

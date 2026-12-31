@@ -63,13 +63,16 @@ VALUES = """() => {
   const boxes = 'input, select, textarea, button[aria-haspopup="listbox"], a.dropdown-select, .yesno';
   document.querySelectorAll(boxes).forEach((el, i) => {
     if (el.closest('#jco-fill-panel, [id$="_ctnr"]')) return;
-    const key = el.id || el.name || `${el.className || el.tagName}-${i}`;
+    // radios of one group share a name: each is told apart by its value
+    const key = el.id || (el.type === 'radio' && el.name ? `${el.name}=${el.value}` : el.name)
+      || `${el.className || el.tagName}-${i}`;
     let value;
     if (el.type === 'checkbox' || el.type === 'radio') value = el.checked;
     else if (el.type === 'file') value = [...el.files].map((f) => f.name).join();
     else if (el.tagName === 'SELECT') value = el.selectedOptions[0]?.textContent || '';
     else if (el.tagName === 'A' || el.tagName === 'BUTTON') value = el.textContent.trim();
     else if (el.classList.contains('yesno')) value = el.querySelector('[aria-pressed="true"]')?.textContent || '';
+    else if (el.closest('.cx-multi-select-container')) value = el.closest('.cx-multi-select-container').dataset.picked || '';
     else if (el.dataset.uxiWidgetType === 'selectinput') {
       // a search box holds its answer beside it, not in itself
       value = [...el.parentElement.querySelectorAll('[data-automation-id="selectedItem"]')]

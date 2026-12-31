@@ -13,7 +13,7 @@
   "Are you willing to relocate?"
  ],
  "boxes": {
-  "cards[82][field0]": false,
+  "cards[82][field0]=on": false,
   "cards[a3][field1]": "Job board",
   "eeo[gender]": "Male",
   "eeo[veteran]": "I am not a veteran",

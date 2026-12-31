@@ -229,6 +229,7 @@ def join_judged_same():
     store, rows = tables.Store(), tables.read_pairs()
     apart = tables.rejected_pairs(rows)
     joined = 0
+    blanked = set()   # wordings whose shared answer was left blank: a later join keeps it blank
     for r in rows:
         if not judged_same(r, apart) or {r["new"].lower(), r["saved"].lower()} & store.suspended:
             continue
@@ -237,6 +238,7 @@ def join_judged_same():
         note = store.join(r["new"], r["saved"])   # the same merge rule as when filling (design 3)
         if note.startswith("joined"):
             joined += 1
+            store.stay_blank([r["new"], r["saved"]], blanked, "differ" in note)
             if "differ" in note:
                 print('  "%s" and "%s": %s' % (r["new"][:60], r["saved"][:60], note))
     if joined:

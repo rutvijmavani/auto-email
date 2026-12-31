@@ -21,7 +21,12 @@ def main(argv=None):
 
 
 def reset(what):
+    finished = model_store.recover()   # a stopped promotion or going back is finished first, so the folders are settled
+    if finished:
+        print("a stopped %s was finished first" % finished)
     if what == "candidate":
+        if finished == "promotion":
+            print("the candidate had been promoted, so it is the live model now; use 'previous' to go back from it")
         print("candidate deleted; %d pair(s) will be learned again" % model_store.drop_candidate())
     elif what == "previous":
         count = model_store.go_back()

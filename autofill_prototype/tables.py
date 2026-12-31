@@ -10,8 +10,10 @@ import os
 import re
 
 import derived
+import file_lock
 import link_groups
 import seed_wordings
+from pair_key import pair_key   # noqa: F401  (also used by night.py through this module)
 from profile_defaults import DEFAULTS
 from monitor import add_event, zero_row
 from profile_file import LISTS, read_origins, read_profile, write_origins, write_profile
@@ -55,14 +57,32 @@ def write_pairs(rows):
     write(PAIRS, PAIR_COLS, rows)
 
 
+def _pairs_locked():
+    """pairs.csv is changed by the server (filling) and the night run (your answers) at the same time: each
+    read-change-write holds this lock, so neither overwrites the other's rows. Held only for that."""
+    return file_lock.waiting(PAIRS + ".lock", "pairs.csv is busy: another process kept it for too long")
+
+
 def save_pair_columns(changed, column):
     """Read the file again before writing: the server may have added pairs meanwhile."""
     values = {(r["new"], r["saved"]): r[column] for r in changed}
-    rows = read_pairs()
-    for r in rows:
-        if (r["new"], r["saved"]) in values:
-            r[column] = values[(r["new"], r["saved"])]
-    write_pairs(rows)
+    with _pairs_locked():
+        rows = read_pairs()
+        for r in rows:
+            if (r["new"], r["saved"]) in values:
+                r[column] = values[(r["new"], r["saved"])]
+        write_pairs(rows)
+
+
+def add_pairs(new_rows):
+    """Adds the rows whose (new, saved) pair is not in pairs.csv yet, to the file as it is now."""
+    if not new_rows:
+        return
+    with _pairs_locked():
+        rows = read_pairs()
+        known = {(r["new"], r["saved"]) for r in rows}
+        rows += [r for r in new_rows if (r["new"], r["saved"]) not in known]
+        write_pairs(rows)
 
 
 # ------------------------------------------------------------------ values
@@ -82,9 +102,9 @@ def same_value(shown, stored):
     return a.startswith(b) and (len(a) == len(b) or not (b[-1].isalnum() and a[len(b)].isalnum()))
 
 
-def pair_key(a, b):
-    """One key for a pair of questions, whichever order they were judged in."""
-    return frozenset((a.lower(), b.lower()))
+def equivalent(x, y):
+    """The two stored answers are the same one, whichever of them is the longer or the reformatted."""
+    return same_value(x, y) or same_value(y, x)
 
 
 def rejected_pairs(rows):
@@ -282,7 +302,7 @@ class Store:
             return "not joined: both are profile fields (%s, %s)" % (ra, rb)
         keep, drop = (rb, ra) if rb in self.fields else (ra, rb)
         va, vb = self.stored(keep), self.stored(drop)   # fallbacks are not answers: they never clash or get saved
-        clash = bool(va and vb) and not same_value(va, vb)
+        clash = bool(va and vb) and not equivalent(va, vb)
         if clash and (derived.is_derived(keep) or derived.is_derived(drop)):
             return "not joined: a worked-out answer (%s) cannot be blanked, fix it in the lists" % (
                 keep if derived.is_derived(keep) else drop)
@@ -305,7 +325,7 @@ class Store:
         blank whatever the order of the joins (after one clash the answer is blank, and a later join would fill it)."""
         roots = dict.fromkeys(self.root_of.get(w.lower()) for w in [wording, *others])
         values = [v for v in (self.stored(r) for r in roots if r) if v]
-        clash = any(not (same_value(x, y) or same_value(y, x)) for x in values for y in values)
+        clash = any(not equivalent(x, y) for x in values for y in values)
         for other in others:
             self.join(wording, other)
         root = self.root_of[wording.lower()]
@@ -313,6 +333,16 @@ class Store:
         if blank:
             self.set_value(root, "")
         return blank   # True: the shared answer was left blank because the stored answers fought
+
+    def stay_blank(self, wordings, blanked, fought):
+        """After a join of these wordings: when stored answers fought (fought) or one of the wordings already
+        belongs to a blanked group (blanked: wordings, lower case), the shared answer stays blank, and the whole
+        group is added to blanked, so no later join fills it again. Used when filling and by the night sweep."""
+        if not (fought or {w.lower() for w in wordings} & blanked):
+            return
+        root = self.root_of[wordings[0].lower()]
+        self.set_value(root, "")
+        blanked.update(w for w, r in self.root_of.items() if r == root)
 
     def split(self, a, b):
         """Admin said "different" for two questions that share an answer (design 11.3): only the link

@@ -1,12 +1,17 @@
 """One process at a time on a file, across processes (the training run and the resets must not overlap)."""
 import contextlib
 import os
+import time
 
 try:
     import msvcrt
 except ImportError:   # not Windows
     msvcrt = None
     import fcntl
+
+
+WAIT_SECONDS = 30.0   # how long waiting() tries before giving up
+POLL_SECONDS = 0.05
 
 
 def _lock(f):
@@ -35,6 +40,28 @@ def exclusive(path, busy_message):
             _lock(f)
         except OSError:
             raise SystemExit(busy_message)
+        try:
+            yield
+        finally:
+            _unlock(f)
+
+
+@contextlib.contextmanager
+def waiting(path, busy_message):
+    """Like exclusive(), but waits (up to WAIT_SECONDS) for the other process to let go: for a short
+    read-change-write of a shared file, held only for that."""
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    with open(path, "a+b") as f:
+        deadline = time.monotonic() + WAIT_SECONDS
+        while True:
+            f.seek(0)
+            try:
+                _lock(f)
+                break
+            except OSError:
+                if time.monotonic() >= deadline:
+                    raise SystemExit(busy_message)
+                time.sleep(POLL_SECONDS)
         try:
             yield
         finally:

@@ -109,12 +109,12 @@ def check_thanks_page(browser):
     for box, value in ANSWERS.items():
         page.fill("#" + box, value)
     page.wait_for_timeout(QUIET_MS)
+    form_key = next((d["key"] for d in drafts if not d["submitted"]), None)   # the key the form had before leaving
     drafts.clear()
     page.click("#submit-leave")
     page.wait_for_url(THANKS_URL)
     inject(page, config["js"], config.get("css", []))   # the extension runs again on the new page
     page.wait_for_timeout(QUIET_MS * 2)
-    form_key = next((d["key"] for d in drafts if not d["submitted"]), None)
     saved = [d["key"] for d in drafts if d["submitted"]]
     page.close()
     return {"saved_for_good_once": len(saved) == 1, "under_the_form_key": saved == [form_key] and form_key is not None,

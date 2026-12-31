@@ -12,6 +12,7 @@ Run:  python scripts/autofill_log_receiver.py     (systemd: autofill-log-receive
 import ipaddress
 import json
 import logging
+import os
 import socket
 import sys
 import threading
@@ -54,6 +55,31 @@ def parse_line(raw, max_chars):
         if isinstance(record.get(key), str) and record[key]:
             text += "\n" + record[key]
     return LEVELS[record["level"]], text[:max_chars]
+
+
+def load_state(path):
+    """(batch ids already written, {batch id: records of it already written}) as kept by save_state; empty when
+    there is no readable file."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            state = json.load(f)
+        recent = [b for b in state["recent"] if isinstance(b, str)]
+        partial = {b: n for b, n in state["partial"].items() if isinstance(n, int)}
+        return recent, partial
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return [], {}
+
+
+def save_state(path, recent, partial):
+    """Keeps the batch ids over a restart, so a retry of a batch written just before it is still skipped."""
+    tmp = path + ".tmp"
+    try:
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"recent": list(recent), "partial": partial}, f)
+        os.replace(tmp, path)
+    except OSError:
+        logger.warning("autofill log receiver: could not keep its batch ids in %s", path, exc_info=True)
 
 
 class WriteFailed(Exception):
@@ -132,6 +158,7 @@ class Handler(BaseHTTPRequestHandler):
     recent = deque(maxlen=config.AUTOFILL_LOG_RECEIVER_RECENT_BATCHES)   # batch ids already written
     partial = {}   # batch id -> records of it already written, for a retry of a batch that failed half way
     write_lock = threading.Lock()   # one batch at a time: an overlapping retry waits and then sees the outcome
+    state_path = config.AUTOFILL_LOG_RECEIVER_STATE_FILE
 
     def setup(self):
         super().setup()
@@ -179,10 +206,12 @@ class Handler(BaseHTTPRequestHandler):
                 written, dropped = write_lines(body, config.AUTOFILL_LOG_RECEIVER_MAX_MSG_CHARS,
                                                self.partial.get(batch, 0) if batch else 0, self._progress(batch))
             except WriteFailed as e:
+                save_state(self.state_path, self.recent, self.partial)   # how far it got survives a restart
                 return self.reply(500, {"error": str(e)})   # not 2xx: the sender keeps the lines and sends them again
             if batch:
                 self.recent.append(batch)
                 self.partial.pop(batch, None)
+                save_state(self.state_path, self.recent, self.partial)
         if dropped:
             logger.warning("autofill log receiver: %d of %d lines were not log lines and were dropped",
                            dropped, written + dropped)
@@ -210,6 +239,9 @@ def main():
     if not private_address(host):
         logger.error("AUTOFILL_LOG_RECEIVER_HOST=%r is not a loopback or Tailscale address: not starting", host)
         return 1
+    recent, partial = load_state(Handler.state_path)
+    Handler.recent.extend(recent)
+    Handler.partial.update(partial)
     logger.info("receiving the PC server's log lines on http://%s:%d%s", host, config.AUTOFILL_LOG_RECEIVER_PORT, PATH)
     Server((host, config.AUTOFILL_LOG_RECEIVER_PORT), Handler).serve_forever()
     return 0

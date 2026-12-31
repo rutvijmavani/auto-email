@@ -14,6 +14,7 @@ import log_ship_settings as settings
 
 
 BATCH_HEADER = "X-Batch-Id"   # the receiver skips a batch id it already wrote (a retry after a lost reply)
+ROTATED = object()   # _read_pending: the file opened is not the one with the saved inode (rotated just now)
 
 
 def post_lines(url, body, batch_id=""):
@@ -32,6 +33,7 @@ class LogShipper:
         self.logger = logger
         self.post = post
         self.down = False   # said once when the VM cannot be reached, once when it is back
+        self.generation = 0   # counts the times the followed file was emptied; part of every batch id
 
     # -- where we stopped ---------------------------------------------------
     def _load(self):
@@ -39,6 +41,7 @@ class LogShipper:
             with open(self.state_path, encoding="utf-8") as f:
                 state = json.load(f)
             pending = state.get("pending_end")
+            self.generation = int(state.get("generation", 0))
             return int(state["inode"]), int(state["offset"]), None if pending is None else int(pending)
         except (OSError, ValueError, KeyError, TypeError):
             return None, 0, None
@@ -47,7 +50,7 @@ class LogShipper:
         """pending_end: the end of a batch being sent. It is kept until the VM answers, so a retry (also after a
         restart) sends exactly the same lines under the same id, even if the file has grown since."""
         tmp = self.state_path + ".tmp"
-        state = {"inode": inode, "offset": offset}
+        state = {"inode": inode, "offset": offset, "generation": self.generation}
         if pending_end is not None:
             state["pending_end"] = pending_end
         with open(tmp, "w", encoding="utf-8") as f:
@@ -83,11 +86,12 @@ class LogShipper:
         return now
 
     def _read_pending(self, path, offset, end, inode):
-        """Exactly the bytes [offset, end) of a batch that was being sent; None when that file is not there
-        any more or is too short (the batch cannot be rebuilt)."""
+        """Exactly the bytes [offset, end) of a batch that was being sent; None when the file is too short (the
+        batch cannot be rebuilt); ROTATED when the file opened is not the one with this inode (rotated since it
+        was looked up: the batch is kept and the next round looks again)."""
         with open(path, "rb") as f:
             if os.fstat(f.fileno()).st_ino != inode:
-                return None
+                return ROTATED
             f.seek(offset)
             body = f.read(end - offset)
         return body if len(body) == end - offset else None
@@ -135,13 +139,17 @@ class LogShipper:
         if path is None:   # the file we followed is gone: go on with the oldest one left
             self._save(self._inode_after(inode, now), 0)
             return True
-        if os.path.getsize(path) < offset:   # the file was emptied: start over
+        if os.path.getsize(path) < offset:   # the file was emptied: start over, as a new generation of batch ids
+            self.generation += 1
             offset, pending_end = 0, None
+            self._save(inode, 0)
         if pending_end is not None:   # a batch was sent and not answered: the same bytes again, the same id
             body = self._read_pending(path, offset, pending_end, inode)
+            if body is ROTATED:
+                return False
             if body is not None:
                 return self._send_and_save(inode, offset, pending_end, body)
-            self._save(inode, offset)   # the lines are gone (emptied or rotated away): nothing to repeat
+            self._save(inode, offset)   # the lines are gone (too short): nothing to repeat
         read = self._read(path, offset, inode)
         if read is None:   # rotated between the look-up and the open: the next round looks again
             return False
@@ -158,7 +166,7 @@ class LogShipper:
         return self._send_and_save(inode, offset, new_offset, body)
 
     def _send_and_save(self, inode, offset, end, body):
-        if not self._send(body, "%d:%d:%d" % (inode, offset, end)):   # the same lines always get the same id
+        if not self._send(body, "%d:%d:%d:%d" % (inode, self.generation, offset, end)):   # same lines, same id
             return False
         self._save(inode, end)
         return True

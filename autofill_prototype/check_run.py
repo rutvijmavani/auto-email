@@ -57,9 +57,10 @@ def save(row, results):
     Old per-pair rows are cleaned after the keep time (config.AUTOFILL_CHECK_RESULT_KEEP_DAYS), and so are
     old training pairs a model has learned (config.AUTOFILL_TRAINING_KEEP_DAYS)."""
     import config
+    from model_store import CANDIDATE_STAMP
     from db import autofill_check_run, autofill_training
     run = autofill_check_run.save(row)
     _, left_out = autofill_check_run.save_results(run, results)
     autofill_check_run.clean_old(config.AUTOFILL_CHECK_RESULT_KEEP_DAYS)
-    autofill_training.clean_old(config.AUTOFILL_TRAINING_KEEP_DAYS)
+    autofill_training.clean_old(config.AUTOFILL_TRAINING_KEEP_DAYS, CANDIDATE_STAMP)
     return run, left_out

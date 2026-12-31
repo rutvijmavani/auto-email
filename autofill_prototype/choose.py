@@ -41,6 +41,15 @@ def place(text, kind):
     return codes.pop() if len(codes) == 1 else None
 
 
+def states_and_country(parts):
+    """(the states, the country) the components after the city name. With two or more components the last one
+    that names a country is the country ("Toronto, ON, CA" is Canada, not California), and the rest are states;
+    one component alone is a state when it can be one ("Boston, MA")."""
+    country = place(parts[-1], "country") if len(parts) >= 2 else None
+    states = parts[:-1] if country else parts
+    return {place(part, "state") for part in states} - {None}, country
+
+
 def in_home_state(value, options, home_state):
     """The one place of a list of "City, ST, Country" results that is the saved city in the saved state.
     A search box answers "Boston" with Boston in several states and countries; the saved state tells which.
@@ -48,14 +57,18 @@ def in_home_state(value, options, home_state):
     city, *rest = [part.strip() for part in (value or "").split(",")]
     # the state is the one component of the result that names a state ("Boston, MA, USA"); the saved state
     # is used only when the result names none
-    named = {place(part, "state") for part in rest} - {None}
+    named, country = states_and_country(rest)
     if len(named) > 1:
         return None
     wanted = next(iter(named), None) or place(home_state, "state")
     if not city or not wanted:
         return None
-    found = [o for o in options if key(o.split(",")[0]) == key(city)
-             and wanted in {place(part, "state") for part in o.split(",")[1:]}]
+    found = []
+    for o in options:
+        states, o_country = states_and_country([part.strip() for part in o.split(",")[1:]])
+        # a country written in the saved answer must be the option's too, when the option names one
+        if key(o.split(",")[0]) == key(city) and wanted in states and (not country or not o_country or country == o_country):
+            found.append(o)
     return found[0] if len(found) == 1 else None
 
 

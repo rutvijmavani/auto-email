@@ -6,6 +6,7 @@ link to its answer is suspended (it stops filling) until the admin decides. The 
 are kept by the storage (tables.py for files, pg_storage.py for Postgres).
 """
 import monitor_settings as settings
+from pair_key import pair_key
 
 
 def zero_row(user, wording):
@@ -91,8 +92,8 @@ def train_not_same(store, wording, also=()):
     """The pairs Quora matched for this wording, and the others it was joined to (also), are trained as
     "not same" at the next night run."""
     saved = list(dict.fromkeys(store.picked_saved(wording) + list(also)))
-    kept = {s.lower() for s in saved}   # wordings are the same question whatever their capitals
-    pairs = [r for r in store.storage.read_pairs() if r["new"].lower() == wording.lower() and r["saved"].lower() in kept]
+    wanted = {pair_key(wording, s) for s in saved}   # a row counts in either order, whatever the capitals
+    pairs = [r for r in store.storage.read_pairs() if pair_key(r["new"], r["saved"]) in wanted]
     for r in pairs:
         r["admin"], r["learned"] = "different", ""
     if pairs:

@@ -16,7 +16,7 @@ from vector_search import make_index  # noqa: E402
 from choose import choose  # noqa: E402
 from request_log import logger  # noqa: E402
 import model_store  # noqa: E402
-from tables import Store, clean, read_pairs, rejected_pairs, same_value, write_pairs  # noqa: E402
+from tables import Store, clean, equivalent, add_pairs, read_pairs, rejected_pairs, same_value  # noqa: E402
 
 MODELS = os.environ.get("AUTOFILL_MODEL_DIR", os.path.join(os.path.expanduser("~"), "autofill-runtime", "models"))
 QUORA = os.environ.get("AUTOFILL_QUORA", "m_quora_2b")
@@ -131,6 +131,7 @@ class Matcher:
         candidates = [self.top_roots(text) for _, text in waiting]
         scores = self.scores([(text, saved) for (_, text), cands in zip(waiting, candidates) for _, saved in cands])
         pair_rows = read_pairs()
+        fresh = []   # the rows this page adds: written into the file as it is at the end, not over a copy read now
         known = {(r["new"], r["saved"]) for r in pair_rows}
         apart = rejected_pairs(pair_rows)   # the admin said "different": never picked, never joined
         at = 0
@@ -147,7 +148,7 @@ class Matcher:
             for (root, saved), s in zip(cands, mine):
                 if (text, saved) not in known:
                     known.add((text, saved))
-                    pair_rows.append({"new": text, "saved": saved, "score_new_first": "%.3f" % s[0],
+                    fresh.append({"new": text, "saved": saved, "score_new_first": "%.3f" % s[0],
                                       "score_saved_first": "" if s[1] is None else "%.3f" % s[1],
                                       "quora": "same" if s[1] is not None and min(s) >= THRESHOLD else "different",
                                       "model": self.version,
@@ -156,19 +157,16 @@ class Matcher:
                 self.store.add(text)
             # Quora said "same": they share one answer from now on, whether or not the user keeps the prefill
             joining = [saved for _, _, saved in good if saved.lower() not in self.store.suspended]
-            touched = {w.lower() for w in [text, *joining]}
             fought = self.store.join_all(text, joining)
+            self.store.stay_blank([text, *joining], blanked, fought)   # no later join fills a blanked answer
             root = self.store.root_of[text.lower()]
-            if fought or touched & blanked:   # one join blanked the shared answer: no later join fills it again
-                self.store.set_value(root, "")
-                blanked.update(w for w, r in self.store.root_of.items() if r == root)
             value = self.store.value(root) if best and root not in self.blank_roots(blanked) else ""
             answers.append({"id": field, "value": value, "root": root if value else "",
                             "how": "matched: %s (%.2f)" % (best[2], best[0]) if value else "no match"})
             asked.append((answers[-1], text))
         self.refresh(asked, blanked)
         self.store.save_learned()
-        write_pairs(pair_rows)
+        add_pairs(fresh)
         return {"answers": answers}
 
     def blank_roots(self, blanked):
@@ -219,7 +217,10 @@ class Matcher:
                 continue
             root, row, picked = self.store.root_of[key], self.store.row(key), a.get("root") or ""
             if a.get("filled"):
-                writer = (self.store.origins.get(picked or root) or {}).get("written_by")
+                # the writer counts only while the stored answer is still the one that was prefilled
+                current = self.store.value(picked or root)
+                writer = ((self.store.origins.get(picked or root) or {}).get("written_by")
+                          if equivalent(clean(a.get("from")), current) else None)
                 events.extend(monitor.events_for(row["wording"], writer, not a.get("kept"), clean(a.get("from")),
                                                  value, a.get("method") or ""))
             if not value:   # the user emptied the prefill: counted as a change above, the stored answer stays

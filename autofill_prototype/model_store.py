@@ -28,6 +28,7 @@ STAMP_FILE = "stamp.txt"
 RUN_FILE = "run.txt"   # inside the candidate: which night.py run saved it
 LOCK_FILE = os.path.join(tables.DATA, "training.lock")
 PROMOTING = LIVE + ".promoting"   # holds the stamp while a promotion is under way, so a stop in the middle can finish
+GOING_BACK = LIVE + ".going_back"   # the same for going back: holds the stamp of the live model being removed
 
 
 def exclusive():
@@ -99,22 +100,39 @@ def clear_live_stamps():
     return len(changed)
 
 
-def recover():
-    """A promotion that was stopped half way is finished: the stamp is in the journal, so the folders and the
-    pairs end up as if it had run through. A journal with nothing left to finish is just removed."""
+def _journal(path):
+    """The stamp a journal holds, or None when there is no journal."""
     try:
-        with open(PROMOTING, encoding="utf-8") as f:
-            stamp = f.read().strip()
+        with open(path, encoding="utf-8") as f:
+            return f.read().strip()
     except OSError:
-        return
-    if stamp and has(CANDIDATE) and stamp_of(CANDIDATE) == stamp:   # the candidate has not moved yet
-        if has(LIVE):
-            shutil.rmtree(PREVIOUS, ignore_errors=True)
-            os.replace(LIVE, PREVIOUS)
-        os.replace(CANDIDATE, LIVE)
-    if stamp and stamp_of(LIVE) == stamp:
-        restamp(CANDIDATE_STAMP, stamp)
-    os.remove(PROMOTING)
+        return None
+
+
+def recover():
+    """A promotion or a going back that was stopped half way is finished: the stamp is in the journal, so the
+    folders and the pairs end up as if it had run through. A journal with nothing left to finish is just
+    removed. Returns what was finished ("promotion", "going back") or "" when there was nothing."""
+    finished = ""
+    stamp = _journal(PROMOTING)
+    if stamp is not None:
+        if stamp and has(CANDIDATE) and stamp_of(CANDIDATE) == stamp:   # the candidate has not moved yet
+            if has(LIVE):
+                shutil.rmtree(PREVIOUS, ignore_errors=True)
+                os.replace(LIVE, PREVIOUS)
+            os.replace(CANDIDATE, LIVE)
+        if stamp and stamp_of(LIVE) == stamp:
+            restamp(CANDIDATE_STAMP, stamp)
+        os.remove(PROMOTING)
+        finished = "promotion"
+    stamp = _journal(GOING_BACK)
+    if stamp is not None:
+        if stamp and has(PREVIOUS):   # the previous model has not moved back yet
+            _finish_going_back(stamp)
+        else:
+            os.remove(GOING_BACK)
+        finished = "going back"
+    return finished
 
 
 def heal():
@@ -171,10 +189,18 @@ def go_back():
     stamp = stamp_of(LIVE)
     if not has(PREVIOUS) or not stamp:
         return None
+    with open(GOING_BACK, "w", encoding="utf-8") as f:   # before the first change: recover() can finish from here
+        f.write(stamp)
+    return _finish_going_back(stamp)
+
+
+def _finish_going_back(stamp):
+    """Every step can be repeated, so a stop anywhere is finished by running it again."""
     drop_candidate()
     count = restamp(stamp, "")
-    shutil.rmtree(LIVE)
+    remove(LIVE)
     os.replace(PREVIOUS, LIVE)
+    os.remove(GOING_BACK)
     return count
 
 
@@ -182,6 +208,7 @@ def start_over():
     """All models are deleted: the next run trains every labelled pair from the downloaded model."""
     for folder in (CANDIDATE, PREVIOUS, LIVE):
         remove(folder)
-    if os.path.exists(PROMOTING):
-        os.remove(PROMOTING)
+    for journal in (PROMOTING, GOING_BACK):
+        if os.path.exists(journal):
+            os.remove(journal)
     return clear_all_stamps()
