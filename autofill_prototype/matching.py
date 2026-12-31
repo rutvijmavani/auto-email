@@ -16,7 +16,7 @@ from vector_search import make_index  # noqa: E402
 from choose import choose  # noqa: E402
 from request_log import logger  # noqa: E402
 import model_store  # noqa: E402
-from tables import Store, clean, pair_key, read_pairs, rejected_pairs, same_value, write_pairs  # noqa: E402
+from tables import Store, clean, read_pairs, rejected_pairs, same_value, write_pairs  # noqa: E402
 
 MODELS = os.environ.get("AUTOFILL_MODEL_DIR", os.path.join(os.path.expanduser("~"), "autofill-runtime", "models"))
 QUORA = os.environ.get("AUTOFILL_QUORA", "m_quora_2b")
@@ -37,6 +37,12 @@ def generic(question, company):
         for name in dict.fromkeys(n for n in (company, short.rstrip(",")) if n):
             question = re.sub(r"(?<!\w)%s(?!\w)" % re.escape(name), "this company", question, flags=re.I)
     return question
+
+
+def is_secret(label, text):
+    """A secret question, whether it is read from the page's own words or from the words with the company
+    name changed to "this company" (a company called Passport must not hide a passport question)."""
+    return bool(SECRET.search(clean(label)) or SECRET.search(text))
 
 
 def load_quora(folder):
@@ -103,9 +109,10 @@ class Matcher:
         self.store.load()
         answers, waiting = [], []
         asked = []   # (answer, wording): what a join later in this page may change
+        blanked = set()   # answers left blank because stored answers fought: later joins on this page keep them blank
         for q in questions:
             text = generic(q.get("label"), company)
-            if not text or SECRET.search(text):
+            if not text or is_secret(q.get("label"), text):
                 continue
             if q.get("sign"):  # "I certify ... [text]": the signature, not a question to match
                 answers.append({"id": q["id"], "value": self.store.legal_name(), "root": "", "how": "stored"})
@@ -129,9 +136,13 @@ class Matcher:
         for (field, text), cands in zip(waiting, candidates):
             mine = scores[at:at + len(cands)]
             at += len(cands)
-            good = [(min(s), root, saved) for (root, saved), s in zip(cands, mine)
-                    if s[1] is not None and min(s) >= THRESHOLD and pair_key(text, saved) not in apart]
-            best = max(good) if good else None
+            good = []   # best first; each one can join the question and every one before it (profile facts and
+            for score, root, saved in sorted(          # pairs the admin said "different" never end up together)
+                    ((min(s), root, saved) for (root, saved), s in zip(cands, mine)
+                     if s[1] is not None and min(s) >= THRESHOLD), reverse=True):
+                if all(self.store.can_join(a, saved, apart) for a in [text, *(g[2] for g in good)]):
+                    good.append((score, root, saved))
+            best = good[0] if good else None
             for (root, saved), s in zip(cands, mine):
                 if (text, saved) not in known:
                     known.add((text, saved))
@@ -143,8 +154,13 @@ class Matcher:
             if text.lower() not in self.store.root_of:
                 self.store.add(text)
             # Quora said "same": they share one answer from now on, whether or not the user keeps the prefill
-            self.store.join_all(text, [saved for _, _, saved in good if saved.lower() not in self.store.suspended])
+            joining = [saved for _, _, saved in good if saved.lower() not in self.store.suspended]
+            before = {self.store.root_of.get(w.lower()) for w in [text, *joining]}
+            fought = self.store.join_all(text, joining)
             root = self.store.root_of[text.lower()]
+            if fought or before & blanked:   # one join blanked the shared answer: no later join fills it again
+                self.store.set_value(root, "")
+                blanked.add(root)
             value = self.store.value(root) if best else ""
             answers.append({"id": field, "value": value, "root": root if value else "",
                             "how": "matched: %s (%.2f)" % (best[2], best[0]) if value else "no match"})
@@ -183,9 +199,10 @@ class Matcher:
         self.store.load()
         saved = 0
         events = []   # prefilled answers of this application, for the wording monitor (4.3)
+        apart = rejected_pairs(read_pairs())   # pairs the admin said "different"
         for a in answers:
             text, value = generic(a.get("label"), company), clean(a.get("value"))
-            if not text or not value or SECRET.search(text):
+            if not text or not value or is_secret(a.get("label"), text):
                 continue
             key = text.lower()
             if key not in self.store.root_of:
@@ -199,11 +216,14 @@ class Matcher:
                                                  value, a.get("method") or ""))
             new_wording = row is not None and root not in self.store.fields and not self.store.value(root)
             if a.get("kept"):  # the prefill was left as it was: the stored value does not change
-                if new_wording and picked and picked != root:
+                saved_wordings = self.store.picked_saved(row["wording"])[:1]   # who it was joined to (11.3)
+                # a wording the admin separated from that question stays separated: keeping a prefill is no vote
+                if (new_wording and picked and picked != root
+                        and all(self.store.can_join(row["wording"], w, apart) for w in saved_wordings)):
                     row["root"] = picked  # the new wording joins the picked answer
                     self.store.root_of[key] = picked
                     self.store.save_learned()
-                    for saved_wording in self.store.picked_saved(row["wording"])[:1]:   # who it was joined to (11.3)
+                    for saved_wording in saved_wordings:
                         self.store.storage.add_link(row["wording"], saved_wording)
             elif not same_value(value, self.store.value(root)):
                 self.store.save_learned()   # the wording must exist before the answer can remember it

@@ -14,8 +14,12 @@ def problem(path, body):
         items = body.get(key)
         if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
             return "'%s' must be a list of objects" % key
-        if path == "/fill" and any("id" not in item for item in items):
-            return "every question needs an 'id'"
+        if path == "/fill" and any(not isinstance(item.get("id"), str) for item in items):
+            return "every question needs an 'id' (text)"
+    if path == "/step" and body.get("click") is not None and not isinstance(body["click"], dict):
+        return "'click' must be an object"
+    if path == "/log" and body.get("level") is not None and not isinstance(body["level"], str):
+        return "'level' must be text"
     for field in TEXT_FIELDS:
         if body.get(field) is not None and not isinstance(body[field], str):
             return "'%s' must be text" % field

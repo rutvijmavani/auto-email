@@ -7,6 +7,7 @@ Dates: 2024-02 or 2024-02-15. Leave "end" empty for a job you still have.
 """
 from datetime import datetime
 
+import profile_file
 from profile_file import read_profile
 
 LISTS = {"work": "jobs", "school": "schools"}
@@ -47,5 +48,5 @@ def read_history(folder):
     out = {"bad_dates": []}
     for kind, name in LISTS.items():
         out[kind] = [_record(kind, entry, out["bad_dates"]) for entry in profile.get(name, [])
-                     if any(entry.values())]
+                     if profile_file.has_content(entry)]
     return out

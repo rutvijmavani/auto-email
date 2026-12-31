@@ -26,7 +26,11 @@ def import_files(files, database, check=True):
     profile, learned, pairs = files.read_profile(), files.read_learned(), files.read_pairs()
     links = files.read_links()
     database.write_learned(learned)  # the wordings first: an answer's origin and a pair point at wordings
-    database.write_profile(profile, files.read_origins())  # each answer keeps where it came from (4.2)
+    # Answers already in the database that the files do not hold stay (a first import must not wipe what the
+    # website saved since); an answer in both takes the file's value and the file's origin (4.2).
+    origins = {**database.read_origins(), **files.read_origins()}
+    profile = {**database.read_profile(), **profile}
+    database.write_profile(profile, {root: o for root, o in origins.items() if root in profile})
     database.write_links(links)  # the links too: the data on the PC must keep who was joined to whom
     database.write_pairs(pairs)
     counts = {"answers": (len(profile), len(database.read_profile())),

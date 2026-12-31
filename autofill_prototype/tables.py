@@ -198,9 +198,28 @@ class Store:
             if r.get("suspended"):
                 self.suspended.add(key)
 
+    def stored(self, root):
+        """What the user answered (or what was worked out from the lists); never a fallback."""
+        return str(self.profile.get(root) or "")
+
     def value(self, root):
-        stored = str(self.profile.get(root) or "")
-        return stored or (self.home_location() if root == "location" else DEFAULTS.get(root, ""))
+        return self.stored(root) or (self.home_location() if root == "location" else DEFAULTS.get(root, ""))
+
+    def group_of(self, wording):
+        """The wordings (lower case) that share this wording's answer; the wording alone when it has none yet."""
+        root = self.root_of.get(wording.lower())
+        mine = [r["wording"].lower() for r in self.learned if r["root"] == root] if root else []
+        return mine or [wording.lower()]
+
+    def can_join(self, a, b, apart):
+        """False when the two must stay apart: each has a profile field of its own, or the admin said "different"
+        for any question of the one group against any question of the other (`apart` = tables.rejected_pairs)."""
+        ra, rb = self.root_of.get(a.lower()), self.root_of.get(b.lower())
+        if ra and ra == rb:
+            return True
+        if ra in self.fields and rb in self.fields:
+            return False
+        return not any(pair_key(x, y) in apart for x in self.group_of(a) for y in self.group_of(b))
 
     def home_location(self):
         """"Location" left empty in the profile: the city and state, as history.py does for a job."""
@@ -262,8 +281,11 @@ class Store:
         if ra in self.fields and rb in self.fields:
             return "not joined: both are profile fields (%s, %s)" % (ra, rb)
         keep, drop = (rb, ra) if rb in self.fields else (ra, rb)
-        va, vb = self.value(keep), self.value(drop)
+        va, vb = self.stored(keep), self.stored(drop)   # fallbacks are not answers: they never clash or get saved
         clash = bool(va and vb) and not same_value(va, vb)
+        if clash and (derived.is_derived(keep) or derived.is_derived(drop)):
+            return "not joined: a worked-out answer (%s) cannot be blanked, fix it in the lists" % (
+                keep if derived.is_derived(keep) else drop)
         # The surviving answer is saved first, with the origin it came from, then the wordings move, and only
         # then is the dropped answer cleared: a failure in between never loses an answer.
         self.set_value(keep, "" if clash else va or vb, origin=None if clash else self.origins.get(keep if va else drop))
@@ -280,13 +302,15 @@ class Store:
         """Joins the wording to each of the others. When their stored answers conflict, the shared answer stays
         blank whatever the order of the joins (after one clash the answer is blank, and a later join would fill it)."""
         roots = dict.fromkeys(self.root_of.get(w.lower()) for w in [wording, *others])
-        values = [v for v in (self.value(r) for r in roots if r) if v]
+        values = [v for v in (self.stored(r) for r in roots if r) if v]
         clash = any(not (same_value(x, y) or same_value(y, x)) for x in values for y in values)
         for other in others:
             self.join(wording, other)
         root = self.root_of[wording.lower()]
-        if clash and all(self.root_of.get(o.lower()) == root for o in others):
+        blank = clash and all(self.root_of.get(o.lower()) == root for o in others)
+        if blank:
             self.set_value(root, "")
+        return blank   # True: the shared answer was left blank because the stored answers fought
 
     def split(self, a, b):
         """Admin said "different" for two questions that share an answer (design 11.3): only the link
@@ -295,25 +319,29 @@ class Store:
         root = self.root_of.get(a.lower())
         if not root or root != self.root_of.get(b.lower()):
             return ""
-        link = link_groups.link_between(a, b, self.storage.read_links())
+        links = self.storage.read_links()
+        link = link_groups.link_between(a, b, links)
         if link is None and seed_wordings.seeded_together(a, b):
             return ("they share an answer through the seed list: find which entry is wrong, take it off the list "
                     "(AUTOFILL_SEED_WORDINGS) and move it to its own root by hand")
         if link is None:
             return "they share an answer through other questions, with no link between them: review them by hand"
-        self.storage.remove_link(*link)
-        side = link_groups.connected(link[0], self.storage.read_links())
+        side = link_groups.connected(link[0], [x for x in links if x != link])
         if link[1].lower() in side:
+            self.storage.remove_link(*link)
             return "that link is removed, but they are still joined through other questions: review them by hand"
-        return self._move_to_new_root(side)
+        note = self._move_to_new_root(side)   # the answer and the wordings move first, the link goes last:
+        self.storage.remove_link(*link)       # a failure in between loses nothing, and the split can be run again
+        return note
 
     def leave_group(self, wording):
         """The monitor's "different": the links this wording was joined by are removed, and it leaves with
         whatever is still linked to it."""
-        for new, saved in self.storage.read_links():
-            if new.lower() == wording.lower():
-                self.storage.remove_link(new, saved)
-        note = self._move_to_new_root(link_groups.connected(wording, self.storage.read_links()))
+        own = [(n, s) for n, s in self.storage.read_links() if n.lower() == wording.lower()]
+        left = [x for x in self.storage.read_links() if x not in own]
+        note = self._move_to_new_root(link_groups.connected(wording, left))
+        for new, saved in own:   # the links go after the move (see split)
+            self.storage.remove_link(new, saved)
         if seed_wordings.is_seeded(wording):
             note += ("; it is on the seed list, so it goes back to its seeded root when the data loads: "
                      "take it off the list (AUTOFILL_SEED_WORDINGS) by hand if it is wrong")
@@ -327,13 +355,15 @@ class Store:
             return ""
         old = rows[0]["root"]
         origin, new_root = self.origins.get(old, {}), self.next_root()
+        moves_answer = origin.get("written_by", "").lower() in moving
+        if moves_answer:   # the answer is saved under its new name first, with its origin (an unused name: nothing breaks)
+            self.set_value(new_root, self.stored(old), origin=origin)
         for r in rows:
             r["root"] = new_root
             self.root_of[r["wording"].lower()] = new_root
         self.save_learned()
-        if origin.get("written_by", "").lower() not in moving:
+        if not moves_answer:
             return "separated"
-        self.set_value(new_root, str(self.profile.get(old) or ""))
         self.set_value(old, origin.get("previous", ""))
         return "separated; the answer written through it moved with it" + (
             "" if origin.get("previous") else " (the old group has no earlier answer, so it is blank)")

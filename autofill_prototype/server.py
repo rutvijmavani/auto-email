@@ -24,10 +24,13 @@ from tables import DATA
 from unknowns import Unknowns
 
 PORT = int(os.environ.get("AUTOFILL_PORT", "5055"))
+MAX_BODY_BYTES = int(os.environ.get("AUTOFILL_MAX_BODY_BYTES", "5000000"))
+TIMEOUT_SECONDS = float(os.environ.get("AUTOFILL_REQUEST_TIMEOUT_S", "30"))   # one read from the sender may not take longer
 ROUTES = ("/fill", "/save", "/choose", "/history", "/company", "/unknown", "/step", "/log")
 
 
 class Handler(BaseHTTPRequestHandler):
+    timeout = TIMEOUT_SECONDS   # every socket read: a sender that stops halfway frees its thread
     matcher = None
     reader = None
     unknowns = None
@@ -60,10 +63,11 @@ class Handler(BaseHTTPRequestHandler):
         if self.path in ("/step", "/log"):   # only written to the log (request_log.py)
             return {"ok": True}
         if self.path == "/company":   # the reader has its own lock: a slow read must not hold up a fill
-            counts = self.reader.count(body.get("text", ""))
-            name, how = choose(body.get("candidates", []), counts, body.get("titles", []))
+            text, candidates, titles = body.get("text") or "", body.get("candidates") or [], body.get("titles") or []
+            counts = self.reader.count(text)
+            name, how = choose(candidates, counts, titles)
             return {"company": name, "how": how, "model_version": COMPANY_MODEL_VERSION,
-                    "candidates": tally(body.get("candidates", []), counts)}
+                    "candidates": tally(candidates, counts)}
         with self.lock:
             if self.path == "/fill":
                 return self.matcher.fill(body.get("company", ""), body["questions"])
@@ -73,14 +77,30 @@ class Handler(BaseHTTPRequestHandler):
                 return self.matcher.pick(body.get("company", ""), body)
             return self.matcher.save(body.get("company", ""), body["answers"])
 
+    def body_size(self):
+        """The announced body length, or a sentence saying why it cannot be read."""
+        try:
+            size = int(self.headers.get("Content-Length", ""))
+        except ValueError:
+            return "Content-Length is missing or not a number"
+        if size < 0:
+            return "Content-Length cannot be negative"
+        if size > MAX_BODY_BYTES:
+            return "the request is too big (%d bytes, the limit is %d)" % (size, MAX_BODY_BYTES)
+        return size
+
     def do_POST(self):
         if not self.allowed() or self.path not in ROUTES:
             request_log.refused(self.path, self.headers.get("Host"), self.headers.get("Origin"))
             return self.reply(403, {"error": "not allowed"})
         try:
+            size = self.body_size()
+            if isinstance(size, str):
+                request_log.failed(self.path, ValueError(size))
+                return self.reply(413 if "too big" in size else 400, {"error": size})
             try:
-                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))))
-            except ValueError:
+                body = json.loads(self.rfile.read(size))
+            except (ValueError, TimeoutError, OSError):   # not JSON, or the sender stopped sending (see TIMEOUT_SECONDS)
                 body = None
             wrong = request_shape.problem(self.path, body)
             if wrong:   # said before anything uses the body

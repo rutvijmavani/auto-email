@@ -17,7 +17,7 @@ class Sender:
         self.up = True
         self.bodies = []
 
-    def __call__(self, url, body):
+    def __call__(self, url, body, batch_id=""):
         if not self.up:
             raise OSError("no route to the VM")
         self.bodies.append(body)

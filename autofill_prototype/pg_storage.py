@@ -225,7 +225,7 @@ class PostgresStorage:
             rows = conn.execute(
                 """SELECT text FROM autofill_wording
                    WHERE embedding IS NOT NULL AND lower(text) <> lower(%s)
-                   ORDER BY embedding <=> %s::vector LIMIT %s""",
+                   ORDER BY embedding <=> %s::vector, wording_id LIMIT %s""",
                 (exclude, _vector_text(vector), limit)).fetchall()
         return [r["text"] for r in rows]
 

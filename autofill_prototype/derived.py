@@ -12,12 +12,13 @@ from a form: the fix is made in the list on the profile page.
 import re
 
 import derived_settings as settings
+import profile_file
 
 PREFIX = "derived_"
 
 
 def _entries(profile, name):
-    return [e for e in profile.get(name) or [] if isinstance(e, dict) and any(str(v).strip() for v in e.values())]
+    return [e for e in profile.get(name) or [] if profile_file.has_content(e)]
 
 
 def _first(entry, *names):

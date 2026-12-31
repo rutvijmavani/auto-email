@@ -13,9 +13,13 @@ import urllib.request
 import log_ship_settings as settings
 
 
-def post_lines(url, body):
+BATCH_HEADER = "X-Batch-Id"   # the receiver skips a batch id it already wrote (a retry after a lost reply)
+
+
+def post_lines(url, body, batch_id=""):
     """Sends the lines; True when the VM took them."""
-    request = urllib.request.Request(url, data=body, method="POST", headers={"Content-Type": "text/plain; charset=utf-8"})
+    request = urllib.request.Request(url, data=body, method="POST", headers={
+        "Content-Type": "text/plain; charset=utf-8", BATCH_HEADER: batch_id})
     with urllib.request.urlopen(request, timeout=settings.TIMEOUT_SECONDS) as response:
         return 200 <= response.status < 300
 
@@ -129,14 +133,14 @@ class LogShipper:
                 self._save(self._inode_after(inode, now), 0)
                 return True
             return False
-        if not self._send(body):
+        if not self._send(body, "%d:%d:%d" % (inode, offset, new_offset)):   # the same lines always get the same id
             return False
         self._save(inode, new_offset)
         return True
 
-    def _send(self, body):
+    def _send(self, body, batch_id):
         try:
-            ok = self.post(self.url, body)
+            ok = self.post(self.url, body, batch_id)
         except Exception as e:   # the VM or the link is down: try again next round
             ok = False
             reason = repr(e)

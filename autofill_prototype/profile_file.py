@@ -9,6 +9,11 @@ import json
 import os
 
 NAME = "profile.json"
+def has_content(entry):
+    """A row of a list (a job, a school) that holds something: an empty cell (null, "", spaces) is nothing."""
+    return isinstance(entry, dict) and any(v is not None and str(v).strip() for v in entry.values())
+
+
 LISTS = ("jobs", "schools")  # every other name in the file is an answer
 
 

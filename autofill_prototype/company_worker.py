@@ -15,13 +15,20 @@ from company_settings import MODEL, THRESHOLD  # noqa: E402
 LABEL = "company"
 
 
-def count(model, text):
-    """The text is read in windows of the model's own word limit, so nothing is cut off."""
+def windows(model, text):
+    """The text in pieces of at most the model's own token limit, counted the way the model counts (its own
+    splitter: punctuation is a token too), each piece cut from the original text so it splits the same way."""
+    spans = list(model.data_processor.words_splitter(text))
     limit = model.config.max_len
-    words = text.split()
+    for start in range(0, len(spans), limit):
+        part = spans[start:start + limit]
+        yield text[part[0][1]:part[-1][2]]
+
+
+def count(model, text):
+    """Every window is read, so nothing is cut off."""
     counts = {}
-    for start in range(0, len(words), limit):
-        window = " ".join(words[start:start + limit])
+    for window in windows(model, text):
         for found in model.predict_entities(window, [LABEL], threshold=THRESHOLD):
             name = found["text"].strip()
             if name:

@@ -14,6 +14,8 @@ import json
 import logging
 import socket
 import sys
+import threading
+from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -54,8 +56,44 @@ def parse_line(raw, max_chars):
     return LEVELS[record["level"]], text[:max_chars]
 
 
+class WriteFailed(Exception):
+    """A log handler could not write a line (logging itself swallows such errors, which would lose the line)."""
+
+
+class _Failures:
+    """Makes a handler's write error visible: the handler's own handleError only prints it."""
+
+    def __init__(self):
+        self.local = threading.local()
+
+    def watch(self, log):
+        while log:
+            for handler in log.handlers:
+                if not getattr(handler, "_failure_watch", False):
+                    handler._failure_watch = True
+                    handler.handleError = self._wrap(handler.handleError)
+            log = log.parent if log.propagate else None
+
+    def _wrap(self, original):
+        def handle(record):
+            self.local.failed = True
+            original(record)
+        return handle
+
+    def reset(self):
+        self.local.failed = False
+
+    def failed(self):
+        return getattr(self.local, "failed", False)
+
+
+failures = _Failures()
+
+
 def write_lines(body, max_chars):
-    """Writes each valid line to this VM's log; returns (written, dropped)."""
+    """Writes each valid line to this VM's log; returns (written, dropped). A line counts only after it was
+    written: WriteFailed when a handler could not write it, so the sender keeps its lines and tries again."""
+    failures.watch(logger)
     written = dropped = 0
     for segment in body.split(b"\n"):   # only a newline ends a record (a message may hold other line separators)
         raw = segment.decode("utf-8", "replace")
@@ -65,7 +103,10 @@ def write_lines(body, max_chars):
         if parsed is None:
             dropped += 1
             continue
+        failures.reset()
         logger.log(parsed[0], "%s", parsed[1])
+        if failures.failed():
+            raise WriteFailed("a log handler could not write the line")
         written += 1
     return written, dropped
 
@@ -80,7 +121,27 @@ class Server(ThreadingHTTPServer):
 
 
 class Handler(BaseHTTPRequestHandler):
-    timeout = config.AUTOFILL_LOG_RECEIVER_TIMEOUT_S   # a stalled sender ends its own connection, not a thread forever
+    timeout = config.AUTOFILL_LOG_RECEIVER_TIMEOUT_S   # the limit of ONE socket read; the whole request has its own (below)
+    recent = deque(maxlen=config.AUTOFILL_LOG_RECEIVER_RECENT_BATCHES)   # batch ids already written
+    recent_lock = threading.Lock()
+
+    def setup(self):
+        super().setup()
+        # One deadline for the whole request, headers and body: a sender that sends a byte at a time never
+        # keeps a thread longer than this.
+        self.deadline = threading.Timer(config.AUTOFILL_LOG_RECEIVER_TOTAL_TIMEOUT_S, self._expire)
+        self.deadline.daemon = True
+        self.deadline.start()
+
+    def _expire(self):
+        try:
+            self.connection.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+
+    def finish(self):
+        self.deadline.cancel()
+        super().finish()
 
     def reply(self, code, body):
         data = json.dumps(body).encode()
@@ -99,7 +160,17 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(411, {"error": "length required"})
         if size < 0 or size > config.AUTOFILL_LOG_RECEIVER_MAX_BYTES:
             return self.reply(413, {"error": "too large"})
-        written, dropped = write_lines(self.rfile.read(size), config.AUTOFILL_LOG_RECEIVER_MAX_MSG_CHARS)
+        batch = self.headers.get("X-Batch-Id", "")
+        with self.recent_lock:
+            if batch and batch in self.recent:   # a retry of lines already written: say so, write nothing twice
+                return self.reply(200, {"written": 0, "dropped": 0, "duplicate": True})
+        try:
+            written, dropped = write_lines(self.rfile.read(size), config.AUTOFILL_LOG_RECEIVER_MAX_MSG_CHARS)
+        except WriteFailed as e:
+            return self.reply(500, {"error": str(e)})   # not 2xx: the sender keeps the lines and sends them again
+        if batch:
+            with self.recent_lock:
+                self.recent.append(batch)
         if dropped:
             logger.warning("autofill log receiver: %d of %d lines were not log lines and were dropped",
                            dropped, written + dropped)

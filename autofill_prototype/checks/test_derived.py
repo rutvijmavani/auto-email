@@ -27,6 +27,11 @@ class DerivedValues(unittest.TestCase):
         self.assertEqual(got["derived_job_count"], "2")      # the empty entry is not a job
         self.assertEqual(got["derived_highest_degree"], "MBA")
 
+    def test_a_row_of_empty_cells_is_not_a_job(self):
+        got = derived.compute({"jobs": [{"employer": None, "title": None}, {"employer": "Acme", "title": None}]})
+        self.assertEqual(got["derived_job_count"], "1")
+        self.assertEqual(got["derived_latest_company"], "Acme")
+
     def test_dots_and_case_do_not_matter(self):
         self.assertEqual(derived.compute({"schools": [{"degree": "b.s."}, {"degree": "High School"}]})
                          ["derived_highest_degree"], "b.s.")

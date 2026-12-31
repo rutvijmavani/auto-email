@@ -230,6 +230,8 @@ def join_judged_same():
     for r in rows:
         if not judged_same(r, apart) or {r["new"].lower(), r["saved"].lower()} & store.suspended:
             continue
+        if not store.can_join(r["new"], r["saved"], apart):   # a "different" anywhere between the two groups
+            continue
         note = store.join(r["new"], r["saved"])   # the same merge rule as when filling (design 3)
         if note.startswith("joined"):
             joined += 1
@@ -264,6 +266,21 @@ def failed_waiting(failed, rows):
 
 
 pair_key = tables.pair_key
+
+
+def inherit_answers(rows):
+    """A pair is one question to you, in either order: a row without your answer takes the answer the other
+    order has, and is trained again with it (a new row would otherwise be trained on its own Gemma label)."""
+    decided = {}
+    for r in rows:
+        if r.get("admin"):
+            decided.setdefault(pair_key(r["new"], r["saved"]), r["admin"])
+    changed = [r for r in rows if not r.get("admin") and pair_key(r["new"], r["saved"]) in decided]
+    for r in changed:
+        r["admin"], r["learned"] = decided[pair_key(r["new"], r["saved"])], ""
+    if changed:
+        tables.save_pair_columns(changed, "admin")
+        tables.save_pair_columns(changed, "learned")
 
 
 def mismatch_waiting(rows):
@@ -358,7 +375,7 @@ def review(rows):
 
 def check_pairs(m):
     """(wording, wording, should be same): farthest pair inside an answer, nearest pairs across answers."""
-    texts = list(m.store.texts.values())
+    texts = [t for t in m.store.texts.values() if t.lower() not in m.store.suspended]   # no link to check
     root = [m.store.root_of[t.lower()] for t in texts]
     e = m.embed(texts)
     sims = e @ e.T
@@ -376,6 +393,10 @@ def check_pairs(m):
         a, b = index.get(r["new"].lower()), index.get(r["saved"].lower())
         if r.get("admin") and a is not None and b is not None and a != b:
             pairs.setdefault((min(a, b), max(a, b)), root[a] == root[b])
+    for f in tables.read(FAILED):   # a wrong pair you have not answered stays in every check until you do
+        a, b = index.get(f["a"].lower()), index.get(f["b"].lower())
+        if not f.get("admin") and a is not None and b is not None and a != b:
+            pairs.setdefault((min(a, b), max(a, b)), root[a] == root[b])
     return [(texts[a], texts[b], same) for (a, b), same in pairs.items()]
 
 
@@ -389,6 +410,7 @@ def judge(m, pairs):
 def show_failed(before, after, pairs):
     """Prints every pair the current or the new model gets wrong, and saves the list."""
     rows = []
+    previous = tables.read(FAILED)
     table = tables.read_pairs()
     store = tables.Store()
     for title, wanted in (("WRONG FILLS (should be different)", False), ("MISSES (should be same)", True)):
@@ -402,13 +424,16 @@ def show_failed(before, after, pairs):
             print("\n[%d] %.2f -> %.2f   wrong in: %s\n  A: %s\n  B: %s" % (i, old, new, ", ".join(who), a, b))
             found = pair_rows(table, a, b)
             rows.append({"should_be": "same" if wanted else "different", "a": a, "b": b,
-                         "current": "%.3f" % old, "new": "%.3f" % new, "gemma": first_of(found, "gemma"),
+                         "current": repr(float(old)), "new": repr(float(new)), "gemma": first_of(found, "gemma"),
                          "graph": graph_relation(store, a, b, found), "admin": first_of(found, "admin")})
-    tables.write(FAILED, FAILED_COLS,rows)
+    checked = {pair_key(a, b) for a, b, _ in pairs}   # a wrong pair nobody answered and this check did not test is kept
+    rows += [f for f in previous if not f.get("admin") and wrong_in_check(f) and pair_key(f["a"], f["b"]) not in checked]
+    tables.write(FAILED, FAILED_COLS, rows)
 
 
 def report(before, after, pairs, old_model):
-    """Prints old against new and writes the check run row (11.5); returns True when the new model may be used."""
+    """Prints old against new. Returns (may the new model be used, why, record): record(went_live, why) writes the
+    check run row (11.5) once the result is final, so the row never says "went live" for a model that did not."""
     show_failed(before, after, pairs)
     old, new = (check_run.errors(s, pairs, matching.THRESHOLD) for s in (before, after))
     print("\ncheck on %d pairs             old -> new" % len(pairs))
@@ -428,19 +453,21 @@ def report(before, after, pairs, old_model):
         found = pair_rows(table, a, b)
         return graph_relation(store, a, b, found), first_of(found, "gemma")
 
-    try:
-        run, left_out = check_run.save(
-            check_run.make_row(old_model, time.strftime("trained %Y-%m-%d %H:%M"), pairs, old, new, change[True],
-                               change[False], used, why),
-            check_run.result_rows(pairs, before, after, matching.THRESHOLD, details))
-    except Exception as e:   # the PC has no database driver or no real database until the move (design 11.5)
-        print("  WARNING: the check run was NOT recorded (%s: %s). The decision stands: %s."
-              % (type(e).__name__, e, "went live" if used else "rolled back"))
-        return used
-    print("  check run %d saved in the database: %s" % (run, "went live" if used else "rolled back"))
-    if left_out:
-        print("  %d pair(s) not kept: a question in them is not in autofill_wording yet" % left_out)
-    return used
+    def record(went_live, reason):
+        try:
+            run, left_out = check_run.save(
+                check_run.make_row(old_model, time.strftime("trained %Y-%m-%d %H:%M"), pairs, old, new, change[True],
+                                   change[False], went_live, reason),
+                check_run.result_rows(pairs, before, after, matching.THRESHOLD, details))
+        except Exception as e:   # the PC has no database driver or no real database until the move (design 11.5)
+            print("  WARNING: the check run was NOT recorded (%s: %s). The decision stands: %s."
+                  % (type(e).__name__, e, "went live" if went_live else "rolled back"))
+            return
+        print("  check run %d saved in the database: %s" % (run, "went live" if went_live else "rolled back"))
+        if left_out:
+            print("  %d pair(s) not kept: a question in them is not in autofill_wording yet" % left_out)
+
+    return used, why, record
 
 
 def train_again(scores, pairs):
@@ -454,6 +481,11 @@ def train_again(scores, pairs):
 
 
 def main():
+    with model_store.exclusive():   # the whole run, so no other run or reset changes the models meanwhile
+        run_night()
+
+
+def run_night():
     model_store.heal()   # a deleted model's pairs are learned again
     fix_old_marks()
     join_judged_same()
@@ -468,6 +500,7 @@ def main():
     for r in rows:
         r.setdefault("admin", "")
     review(rows)
+    inherit_answers(rows)   # review() and review_failed() set both orders they found; a row added since gets it too
     new = [r for r in rows if (r["gemma"] or r["admin"]) and not r["learned"]]
     todo = [r for r in new if r.get("admin") or not mismatch(r)]
     if len(new) > len(todo):
@@ -505,14 +538,15 @@ def main():
         print("  pass %d done" % (epoch + 1), flush=True)
 
     after = judge(m, pairs)
-    used = report(before, after, pairs, m.version)
+    used, why, record = report(before, after, pairs, m.version)
     run = model_store.save_candidate(q)   # pass or fail: the trained work is kept in the one candidate slot
     for r in todo:
         r["learned"] = model_store.CANDIDATE_STAMP
     tables.save_pair_columns(todo, "learned")
     if used and model_store.promote(run) is None:   # the candidate goes live; its pairs get the model's stamp
         print("another run saved over this run's candidate, so nothing was promoted; the next run decides")
-        used = False
+        used, why = False, "the candidate was replaced before it could go live"
+    record(used, why)
     train_again(after, pairs)
     review_failed()  # your answers here are trained the next run
     if used:

@@ -17,6 +17,7 @@ import os
 import shutil
 import uuid
 
+import file_lock
 import tables
 
 LIVE = os.path.join(tables.DATA, "model")
@@ -25,6 +26,12 @@ CANDIDATE = LIVE + ".candidate"
 CANDIDATE_STAMP = "candidate"
 STAMP_FILE = "stamp.txt"
 RUN_FILE = "run.txt"   # inside the candidate: which night.py run saved it
+LOCK_FILE = os.path.join(tables.DATA, "training.lock")
+
+
+def exclusive():
+    """Held for a whole night.py run and for every reset: they never change the model folders at the same time."""
+    return file_lock.exclusive(LOCK_FILE, "another night.py run or a reset is in progress; try again when it is done")
 
 
 def has(folder):
