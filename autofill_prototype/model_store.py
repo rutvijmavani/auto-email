@@ -146,14 +146,16 @@ def recover():
         if stamp and stamp_of(LIVE) == stamp:
             restamp(CANDIDATE_STAMP, stamp)
         os.remove(PROMOTING)
-        finished = "promotion"
+        if stamp:   # an empty journal was written before anything moved: nothing was finished
+            finished = "promotion"
     stamp = _journal(GOING_BACK)
     if stamp is not None:
         if stamp and has(PREVIOUS):   # the previous model has not moved back yet
             _finish_going_back(stamp)
         else:
             os.remove(GOING_BACK)
-        finished = "going back"
+        if stamp:   # a stamp with no previous folder left: the going back had already moved it
+            finished = "going back"
     return finished
 
 

@@ -16,7 +16,7 @@ from vector_search import make_index  # noqa: E402
 from choose import choose  # noqa: E402
 from request_log import logger  # noqa: E402
 import model_store  # noqa: E402
-from tables import Store, clean, equivalent, add_pairs, read_pairs, rejected_pairs, same_value  # noqa: E402
+from tables import BLANKED, REFUSED, Store, clean, equivalent, add_pairs, read_pairs, rejected_pairs, same_value  # noqa: E402
 
 MODELS = os.environ.get("AUTOFILL_MODEL_DIR", os.path.join(os.path.expanduser("~"), "autofill-runtime", "models"))
 QUORA = os.environ.get("AUTOFILL_QUORA", "m_quora_2b")
@@ -26,6 +26,10 @@ NAME_ENDINGS = set(os.environ.get(
     "AUTOFILL_NAME_ENDINGS", "usa,us,inc,llc,ltd,corp,corporation,co").split(","))
 SECRET = re.compile(r"password|passcode|verification code|security (answer|code)|social security|\bssn\b|"
                     r"national id|passport|tax id|card number|date of birth", re.I)
+# "Given name as shown on your passport" asks for a name, which the profile holds; "Passport number" stays secret
+PASSPORT_NAME = re.compile(r"\bname\b", re.I)
+PASSPORT_NUMBER = re.compile(r"number|\bno\b|#|\bid\b|\bnum\b|expir|issu", re.I)
+PASSPORT = re.compile(r"passport", re.I)
 
 
 def generic(question, company):
@@ -42,7 +46,15 @@ def generic(question, company):
 def is_secret(label, text):
     """A secret question, whether it is read from the page's own words or from the words with the company
     name changed to "this company" (a company called Passport must not hide a passport question)."""
-    return bool(SECRET.search(clean(label)) or SECRET.search(text))
+    return any(_secret_text(t) for t in (clean(label), text))
+
+
+def _secret_text(text):
+    """One text is secret by SECRET, except a passport question that asks for a name and not for a number."""
+    if not SECRET.search(text):
+        return False
+    only_passport = not SECRET.search(PASSPORT.sub("", text))
+    return not (only_passport and PASSPORT_NAME.search(text) and not PASSPORT_NUMBER.search(text))
 
 
 def load_quora(folder):
@@ -157,8 +169,9 @@ class Matcher:
                 self.store.add(text)
             # Quora said "same": they share one answer from now on, whether or not the user keeps the prefill
             joining = [saved for _, _, saved in good if saved.lower() not in self.store.suspended]
-            fought = self.store.join_all(text, joining)
-            self.store.stay_blank([text, *joining], blanked, fought)   # no later join fills a blanked answer
+            outcome = self.store.join_all(text, joining)
+            if outcome != REFUSED:   # a refused join changed nothing: no group is blanked for it
+                self.store.stay_blank([text, *joining], blanked, outcome == BLANKED)   # no later join fills a blanked answer
             root = self.store.root_of[text.lower()]
             value = self.store.value(root) if best and root not in self.blank_roots(blanked) else ""
             answers.append({"id": field, "value": value, "root": root if value else "",

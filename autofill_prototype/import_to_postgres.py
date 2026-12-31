@@ -73,6 +73,11 @@ def translate_roots(learned, existing, database_profile=None, file_profile=None,
         if len(theirs) > 1:
             raise ValueError("the wordings of %r are in different groups in the database (%s)"
                              % (root, ", ".join(sorted(theirs))))
+    for root, theirs in homes.items():
+        target = next(iter(theirs))
+        if root not in theirs and tables.question_number(root) is None and tables.question_number(target) is not None:
+            raise ValueError("%r is a named answer in the files, but its wordings are %s in the database: "
+                             "it would lose its name" % (root, target))
     roots = {root: next(iter(theirs)) for root, theirs in homes.items() if root not in theirs}
     in_file = list(dict.fromkeys([*(r["root"] for r in learned), *file_keys]))
     claimed = {root for root, theirs in homes.items() if root in theirs}

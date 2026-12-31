@@ -27,6 +27,8 @@ from unknowns import Unknowns
 PORT = int(os.environ.get("AUTOFILL_PORT", "5055"))
 MAX_BODY_BYTES = int(os.environ.get("AUTOFILL_MAX_BODY_BYTES", "5000000"))
 TIMEOUT_SECONDS = float(os.environ.get("AUTOFILL_REQUEST_TIMEOUT_S", "30"))   # one read from the sender may not take longer
+MODEL_LOAD_TRIES = int(os.environ.get("AUTOFILL_MODEL_LOAD_TRIES", "3"))   # a promotion may move the model folder while it loads
+MODEL_LOAD_WAIT_SECONDS = float(os.environ.get("AUTOFILL_MODEL_LOAD_WAIT_S", "2"))
 ROUTES = ("/fill", "/save", "/choose", "/history", "/company", "/unknown", "/step", "/log")
 
 
@@ -97,7 +99,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             size = self.body_size()
             if isinstance(size, str):
-                request_log.failed(self.path, ValueError(size))
+                request_log.rejected(self.path, size)
                 return self.reply(413 if "too big" in size else 400, {"error": size})
             try:
                 body = json.loads(self.rfile.read(size))
@@ -105,7 +107,7 @@ class Handler(BaseHTTPRequestHandler):
                 body = None
             wrong = request_shape.problem(self.path, body)
             if wrong:   # said before anything uses the body
-                request_log.failed(self.path, ValueError(wrong))
+                request_log.rejected(self.path, wrong)
                 return self.reply(400, {"error": wrong})
             started = time.time()
             request_log.arrived(self.path, body)
@@ -123,10 +125,23 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
+def load_matcher():
+    """The matcher, loaded again (it picks the model folder each time) when a night run's promotion moves the folder
+    while it loads; still failing after MODEL_LOAD_TRIES, the server stops and asks to be started again."""
+    for attempt in range(1, MODEL_LOAD_TRIES + 1):
+        try:
+            return Matcher()
+        except FileNotFoundError as e:
+            request_log.logger.warning("the model folder moved while loading (try %d of %d): %s", attempt, MODEL_LOAD_TRIES,
+                                       e.filename)
+            time.sleep(MODEL_LOAD_WAIT_SECONDS)
+    raise SystemExit("The model could not be loaded: a night run is changing it. Start the server again in a minute.")
+
+
 if __name__ == "__main__":
     init_logging("autofill_server")
     model_store.recover_if_idle()   # a promotion the last night run did not finish, before the model loads
-    Handler.matcher = Matcher()
+    Handler.matcher = load_matcher()
     Handler.reader = CompanyReader()
     Handler.unknowns = Unknowns(send)
     # Load the company model now, so the first page does not wait for it (it took over two minutes).

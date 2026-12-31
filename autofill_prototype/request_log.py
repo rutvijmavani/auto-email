@@ -7,6 +7,7 @@ arrives and "<- /fill ..." when it is done.
 """
 import os
 import sys
+import traceback
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
@@ -81,7 +82,7 @@ def done(path, body, result, seconds):
     elif path == "/history":
         logger.info("<- /history %d jobs, %d schools", len(result.get("work") or []), len(result.get("school") or []))
     elif path == "/unknown":
-        logger.info("<- /unknown %s", "new page shape, emailed" if result.get("new") else "seen before, not emailed again")
+        logger.info("<- /unknown %s", "new page shape" if result.get("new") else "seen before")
     elif path == "/company":
         logger.info("<- /company picked %r (%s)", result.get("company"), result.get("how"))
     logger.info("   %s took %.1f s", path, seconds)
@@ -91,5 +92,14 @@ def refused(path, host, origin):
     logger.warning("refused %s (Host %r, Origin %r): only this PC and the extension may ask", path, host, origin)
 
 
+def rejected(path, reason):
+    """A request that was turned away before it was used; `reason` is a sentence of ours (field names, sizes)."""
+    logger.warning("%s rejected: %s", path, reason)
+
+
 def failed(path, error):
-    logger.error("%s failed: %r", path, error, exc_info=True)
+    """A request that crashed. The exception's own text can hold an answer, so the log gets its type and the
+    places in the code it passed through, never its message or the values in those frames."""
+    frames = traceback.extract_tb(error.__traceback__)[-6:]
+    where = " <- ".join("%s:%d %s" % (os.path.basename(f.filename), f.lineno, f.name) for f in reversed(frames))
+    logger.error("%s failed: %s at %s", path, type(error).__name__, where or "?")

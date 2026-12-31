@@ -27,6 +27,7 @@ LINK_COLS = ["new", "saved"]
 PAIRS = os.path.join(DATA, "pairs.csv")
 MONITOR = os.path.join(DATA, "monitor.csv")
 MONITOR_COLS = ["user", "wording", "appearances", "changes", "last_from", "last_to", "last_method"]
+BLANKED, REFUSED = "blanked", "refused"   # what Store.join_all returns besides ""
 LOCAL_USER = "local"   # the files hold one person's data
 PAIR_COLS = ["new", "saved", "score_new_first", "score_saved_first", "quora", "model", "picked", "gemma", "admin",
              "learned"]
@@ -328,21 +329,23 @@ class Store:
 
     def join_all(self, wording, others):
         """Joins the wording to each of the others. When their stored answers conflict, the shared answer stays
-        blank whatever the order of the joins (after one clash the answer is blank, and a later join would fill it)."""
+        blank whatever the order of the joins (after one clash the answer is blank, and a later join would fill it).
+        Returns BLANKED (joined, and the shared answer was left blank because the stored answers fought), REFUSED
+        (a worked-out answer is in the way: nothing was joined or changed) or "" (joined)."""
         roots = dict.fromkeys(self.root_of.get(w.lower()) for w in [wording, *others])
         values = [v for v in (self.stored(r) for r in roots if r) if v]
         clash = any(not equivalent(x, y) for x in values for y in values)
         if clash and any(r and derived.is_derived(r) for r in roots):
             # A worked-out answer is read-only: it can neither be blanked nor share a fought-over answer. Nothing
-            # is joined (nothing changed yet); True makes the caller leave this question blank.
-            return True
+            # is joined (nothing changed yet); the caller leaves this question blank.
+            return REFUSED
         for other in others:
             self.join(wording, other)
         root = self.root_of[wording.lower()]
         blank = clash and all(self.root_of.get(o.lower()) == root for o in others)
         if blank:
             self.set_value(root, "")
-        return blank   # True: the shared answer was left blank because the stored answers fought
+        return BLANKED if blank else ""
 
     def stay_blank(self, wordings, blanked, fought):
         """After a join of these wordings: when stored answers fought (fought) or one of the wordings already
