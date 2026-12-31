@@ -26,6 +26,7 @@ CANDIDATE = LIVE + ".candidate"
 CANDIDATE_STAMP = "candidate"
 STAMP_FILE = "stamp.txt"
 RUN_FILE = "run.txt"   # inside the candidate: which night.py run saved it
+PASSED_FILE = "passed.txt"   # inside the candidate: its run's check passed; a stop before promote() can resume
 LOCK_FILE = os.path.join(tables.DATA, "training.lock")
 PROMOTING = LIVE + ".promoting"   # holds the stamp while a promotion is under way, so a stop in the middle can finish
 GOING_BACK = LIVE + ".going_back"   # the same for going back: holds the stamp of the live model being removed
@@ -46,6 +47,19 @@ def stamp_of_run(folder):
             return f.read().strip()
     except OSError:
         return ""
+
+
+def mark_passed(run):
+    """The candidate this run saved passed its check. False when another run saved over it."""
+    if stamp_of_run(CANDIDATE) != run:
+        return False
+    with open(os.path.join(CANDIDATE, PASSED_FILE), "w", encoding="utf-8") as f:
+        f.write(run)
+    return True
+
+
+def passed(folder):
+    return os.path.exists(os.path.join(folder, PASSED_FILE))
 
 
 def stamp_of(folder):
@@ -133,6 +147,18 @@ def recover():
             os.remove(GOING_BACK)
         finished = "going back"
     return finished
+
+
+def recover_if_idle():
+    """For a server that starts after a stop in the middle of a promotion: finishes it before the model loads.
+    While a night run or a reset holds the lock, that run is the one changing the folders: nothing is done.
+    Returns True when the folders were checked."""
+    try:
+        with exclusive():
+            recover()
+    except SystemExit:
+        return False
+    return True
 
 
 def heal():

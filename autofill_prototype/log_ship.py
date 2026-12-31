@@ -139,7 +139,8 @@ class LogShipper:
             self._save(inode, offset)
             return False
         path = self.log_path if inode == now else self._file_with_inode(inode)
-        if path is None:   # the file we followed is gone: go on with the oldest one left
+        if path is None:   # the file we followed is gone: go on with the oldest one left (a new generation, so
+            self.generation += 1   # a file that later reuses an inode number cannot repeat an old batch id)
             self._save(self._inode_after(inode, now), 0)
             return True
         if os.path.getsize(path) < offset:   # the file was emptied: start over, as a new generation of batch ids
@@ -165,7 +166,8 @@ class LogShipper:
             if new_offset != offset:   # a record that cannot be sent was skipped
                 self._save(inode, new_offset)
                 return True
-            if inode != now:   # the old file is finished: follow the next one
+            if inode != now:   # the old file is finished: follow the next one (a new generation, as above)
+                self.generation += 1
                 self._save(self._inode_after(inode, now), 0)
                 return True
             return False

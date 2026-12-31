@@ -211,7 +211,8 @@ def fix_old_marks():
     for r in changed:
         r["admin"], r["learned"] = "different", ""
     if changed:
-        tables.write_pairs(rows)
+        tables.save_pair_columns(changed, "admin")   # only these two columns, under the lock: a pair the server
+        tables.save_pair_columns(changed, "learned")  # adds meanwhile is not lost
 
 
 def judged_same(row, apart):
@@ -244,6 +245,16 @@ def join_judged_same():
                 print('  "%s" and "%s": %s' % (r["new"][:60], r["saved"][:60], note))
     if joined:
         print("%d judged-same pairs were joined" % joined)
+
+
+def blocked_by_earlier_answer(store, a, b):
+    """True (and said) when joining a and b would break a "different" you answered for another pair of their
+    two groups. The pair's own earlier answer does not block: the new one replaces it."""
+    apart = tables.rejected_pairs(tables.read_pairs()) - {pair_key(a, b)}
+    if store.can_join(a, b, apart):
+        return False
+    print('\n  Not joined: you answered "different" for another pair of these two groups. Change that answer first.')
+    return True
 
 
 def decide(store, a, b, verdict):
@@ -337,15 +348,18 @@ def review_failed():
             continue
         store.load()
         verdict = settle(store, a, b, "same" if answer == "s" else "different")
-        rows = tables.read_pairs()  # the server may have added pairs while you were reading
-        found = pair_rows(rows, a, b)
+        if verdict == "same" and blocked_by_earlier_answer(store, a, b):
+            continue
+        found = pair_rows(tables.read_pairs(), a, b)  # the server may have added pairs while you were reading
         note = decide(store, a, b, verdict)
-        if not found:
-            found = [{"new": a, "saved": b, "quora": model, "model": "check"}]
-            rows += found
-        for r in found:
-            r["admin"], r["learned"] = verdict, ""
-        tables.write_pairs(rows)
+        if found:
+            for r in found:
+                r["admin"], r["learned"] = verdict, ""
+            tables.save_pair_columns(found, "admin")
+            tables.save_pair_columns(found, "learned")
+        else:
+            tables.add_pairs([{"new": a, "saved": b, "quora": model, "model": "check",
+                               "admin": verdict, "learned": ""}])
         f["admin"] = verdict
         tables.write(FAILED, FAILED_COLS,failed)
         if note:
@@ -371,6 +385,8 @@ def review(rows):
             continue
         store.load()
         verdict = settle(store, r["new"], r["saved"], "same" if answer == "s" else "different")
+        if verdict == "same" and blocked_by_earlier_answer(store, r["new"], r["saved"]):
+            continue
         found = pair_rows(rows, r["new"], r["saved"])   # both orders carry the one answer
         note = decide(store, r["new"], r["saved"], verdict)
         for f in found:
@@ -492,6 +508,20 @@ def train_again(scores, pairs):
     tables.save_pair_columns(failed, "learned")
 
 
+def resume_passed_candidate():
+    """Nothing is left to train. A candidate whose check passed but was never promoted (the run was stopped
+    between marking its pairs and promoting it) goes live now; a candidate that did not pass never does."""
+    if not (model_store.has(model_store.CANDIDATE) and model_store.passed(model_store.CANDIDATE)):
+        print("nothing new to learn")
+        return
+    stamp = model_store.promote(model_store.stamp_of_run(model_store.CANDIDATE))
+    if stamp is None:
+        print("nothing new to learn")
+        return
+    print("a candidate that passed its check was never promoted (the earlier run stopped): it is live now "
+          "(%s). Its check result was not recorded again. Restart server.py to use it." % stamp)
+
+
 def main():
     with model_store.exclusive():   # the whole run, so no other run or reset changes the models meanwhile
         run_night()
@@ -521,7 +551,7 @@ def run_night():
     if len(new) > len(todo):
         print("%d pairs wait for your answer and are not trained" % (len(new) - len(todo)))
     if not todo:
-        print("nothing new to learn")
+        resume_passed_candidate()
         return
     store = tables.Store()  # Gemma's "same" on two profile fields is "different" too
     target = [1.0 if settle(store, r["new"], r["saved"], r.get("admin") or r["gemma"]) == "same" else 0.0
@@ -555,6 +585,8 @@ def run_night():
     after = judge(m, pairs)
     used, why, record = report(before, after, pairs, m.version)
     run = model_store.save_candidate(q)   # pass or fail: the trained work is kept in the one candidate slot
+    if used:
+        model_store.mark_passed(run)   # before the pairs are marked: a stop before promote() is resumed next run
     for r in todo:
         r["learned"] = model_store.CANDIDATE_STAMP
     tables.save_pair_columns(todo, "learned")

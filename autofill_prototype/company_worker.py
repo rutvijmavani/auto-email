@@ -30,8 +30,8 @@ def count(model, text):
     a window is still one), and the windows add up."""
     counts = {}
     for window in windows(model, text):
-        names = {found["text"].strip() for found in model.predict_entities(window, [LABEL], threshold=THRESHOLD)}
-        for name in sorted(names - {""}):
+        found_names = (found["text"].strip() for found in model.predict_entities(window, [LABEL], threshold=THRESHOLD))
+        for name in dict.fromkeys(name for name in found_names if name):
             counts[name] = counts.get(name, 0) + 1
     return counts
 

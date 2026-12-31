@@ -289,14 +289,25 @@ class PostgresStorage:
                          (wording,))
 
     # ------------------------------------------------------------------ pairs
+    PAIR_COLUMNS = {"admin": "admin_label", "gemma": "gemma_label", "learned": "learned"}
+
     def save_pair_columns(self, changed, column):
-        """Rows come from read_pairs, so each has every column: write_pairs updates them whole."""
-        self.write_pairs(changed)
+        """Only this column of these pairs is written (the other columns may have changed since the rows were
+        read); a pair that is not saved is left alone."""
+        if column not in self.PAIR_COLUMNS:
+            raise ValueError("a pair column that can be saved on its own: %s" % sorted(self.PAIR_COLUMNS))
+        with get_conn() as conn:
+            conn.executemany(
+                """UPDATE autofill_training SET %s = %%s
+                   WHERE new_wording_id = (SELECT wording_id FROM autofill_wording WHERE text = %%s)
+                     AND saved_wording_id = (SELECT wording_id FROM autofill_wording WHERE text = %%s)"""
+                % self.PAIR_COLUMNS[column],
+                [(r.get(column) or None, r["new"], r["saved"]) for r in changed])
 
     def add_pairs(self, rows):
-        """Rows whose (new, saved) pair is not there yet; a pair that is there is left as it is."""
-        known = {(r["new"], r["saved"]) for r in self.read_pairs()}
-        self.write_pairs([r for r in rows if (r["new"], r["saved"]) not in known])
+        """Rows whose (new, saved) pair is not there yet; a pair that is there is left as it is, even when
+        another process saved it a moment ago."""
+        self._save_pairs(rows, update=False)
 
     def read_pairs(self):
         with get_conn() as conn:
@@ -314,6 +325,16 @@ class PostgresStorage:
                 for r in rows]
 
     def write_pairs(self, rows):
+        self._save_pairs(rows, update=True)
+
+    def _save_pairs(self, rows, update):
+        """One insert for both: a pair that exists is updated whole (update) or left as it is."""
+        on_conflict = ("""DO UPDATE SET
+                       quora_verdict = EXCLUDED.quora_verdict, score_new_first = EXCLUDED.score_new_first,
+                       score_saved_first = EXCLUDED.score_saved_first, quora_model = EXCLUDED.quora_model,
+                       picked = EXCLUDED.picked, gemma_label = EXCLUDED.gemma_label,
+                       admin_label = EXCLUDED.admin_label, learned = EXCLUDED.learned""" if update
+                       else "DO NOTHING")
         with get_conn() as conn:
             ids = {r["text"]: r["wording_id"] for r in
                    conn.execute("SELECT text, wording_id FROM autofill_wording").fetchall()}
@@ -325,11 +346,7 @@ class PostgresStorage:
                        (new_wording_id, saved_wording_id, quora_verdict, score_new_first, score_saved_first,
                         quora_model, picked, gemma_label, admin_label, learned)
                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                   ON CONFLICT (new_wording_id, saved_wording_id) DO UPDATE SET
-                       quora_verdict = EXCLUDED.quora_verdict, score_new_first = EXCLUDED.score_new_first,
-                       score_saved_first = EXCLUDED.score_saved_first, quora_model = EXCLUDED.quora_model,
-                       picked = EXCLUDED.picked, gemma_label = EXCLUDED.gemma_label,
-                       admin_label = EXCLUDED.admin_label, learned = EXCLUDED.learned""",
+                   ON CONFLICT (new_wording_id, saved_wording_id) """ + on_conflict,
                 [(ids[r["new"]], ids[r["saved"]], r.get("quora") or None, _score(r.get("score_new_first")),
                   _score(r.get("score_saved_first")), r.get("model") or None, r.get("picked") == "yes",
                   r.get("gemma") or None, r.get("admin") or None, r.get("learned") or None) for r in rows])

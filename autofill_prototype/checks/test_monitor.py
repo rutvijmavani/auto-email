@@ -43,18 +43,21 @@ class MonitorCheck(unittest.TestCase):
         tables.PAIRS = os.path.join(self.folder, "pairs.csv")
         tables.LINKS = os.path.join(self.folder, "links.csv")
         tables.MONITOR = os.path.join(self.folder, "monitor.csv")
-        self.limits = (settings.MIN_APPEARANCES, settings.MIN_USERS)
-        settings.MIN_APPEARANCES, settings.MIN_USERS = 1, 1
+        self.names = ("MIN_APPEARANCES", "MIN_USERS", "MAJORITY", "CHANGE_LIMIT", "EXAMPLES")
+        self.limits = {name: getattr(settings, name) for name in self.names}   # whatever the environment set
+        for name, value in zip(self.names, (1, 1, 0.5, 0.5, 3)):
+            setattr(settings, name, value)
         profile_file.write_profile(self.folder, {"q1": "Yes"})
         tables.write(tables.LEARNED, tables.LEARNED_COLS,
                      [{"wording": US, "root": "q1"}, {"wording": CANADA, "root": "q1"}])
-        tables.write_pairs([{"new": CANADA, "saved": US, "quora": "same", "picked": "yes"}])
+        tables.write_pairs([{"new": CANADA, "saved": US, "quora": "same", "picked": "yes", "learned": "trained 1"}])
         self.store = tables.Store()
 
     def tearDown(self):
         for name, value in self.saved.items():
             setattr(tables, name, value)
-        settings.MIN_APPEARANCES, settings.MIN_USERS = self.limits
+        for name, value in self.limits.items():
+            setattr(settings, name, value)
 
     # ---------------------------------------------------------------- counting
     def test_the_wording_that_wrote_the_value_is_counted_too(self):
@@ -145,6 +148,11 @@ class MonitorCheck(unittest.TestCase):
     def test_different_trains_the_pair_quora_matched_as_not_same(self):
         store = self.suspended_store()
         self.assertEqual(monitor.train_not_same(store, CANADA), [US])
+        pair = tables.read_pairs()[0]
+        self.assertEqual((pair["admin"], pair["learned"], pair["picked"]), ("different", "", "yes"))
+
+    def test_the_decision_itself_trains_the_pair_and_clears_what_was_learned(self):
+        monitor.decide(self.suspended_store(), CANADA, "different")
         pair = tables.read_pairs()[0]
         self.assertEqual((pair["admin"], pair["learned"], pair["picked"]), ("different", "", "yes"))
 

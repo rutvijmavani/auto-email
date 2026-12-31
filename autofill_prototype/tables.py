@@ -96,6 +96,8 @@ def same_value(shown, stored, longer_ok=True):
     a, b = clean(shown).lower(), clean(stored).lower()
     if not b:
         return False
+    if a == b:
+        return True
     digits = [re.sub(r"\D", "", x) for x in (a, b)]
     if len(digits[1]) >= 7 and not re.search(r"[a-z]", a + b):
         return digits[0].endswith(digits[1]) or digits[1].endswith(digits[0])

@@ -17,6 +17,7 @@ import request_log
 import request_shape
 from history import read_history
 import log_ship
+import model_store
 from logger import LOG_DIR, init_logging
 from matching import Matcher
 from notify import send
@@ -124,6 +125,7 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     init_logging("autofill_server")
+    model_store.recover_if_idle()   # a promotion the last night run did not finish, before the model loads
     Handler.matcher = Matcher()
     Handler.reader = CompanyReader()
     Handler.unknowns = Unknowns(send)

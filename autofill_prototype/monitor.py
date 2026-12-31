@@ -81,10 +81,10 @@ def decide(store, wording, verdict):
     note = "link restored"
     if verdict == "different":
         joined = [saved for new, saved in store.storage.read_links() if new.lower() == wording.lower()]
+        train_not_same(store, wording, joined)   # every join the decision removes, trained first: if it fails the links stay
         note = store.leave_group(wording)
-        train_not_same(store, wording, joined)   # every join the decision removes, or the night run would redo it
-    store.restore(wording)
-    store.storage.reset_monitor(wording)
+    store.storage.reset_monitor(wording)         # the counts start again before the wording is restored, so a save in
+    store.restore(wording)                       # between cannot suspend it again from the old counts
     return note
 
 

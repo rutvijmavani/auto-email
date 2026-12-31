@@ -205,7 +205,7 @@ class Matcher:
         events = []   # prefilled answers of this application, for the wording monitor (4.3)
         apart = rejected_pairs(read_pairs())   # pairs the admin said "different"
         for a in answers:
-            text, value = generic(a.get("label"), company), clean(a.get("value"))
+            text, value = generic(a.get("label"), company), (a.get("value") or "").strip()
             if not text or is_secret(a.get("label"), text):
                 continue
             key = text.lower()

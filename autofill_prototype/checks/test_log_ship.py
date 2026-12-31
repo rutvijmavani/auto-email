@@ -15,12 +15,17 @@ LOGGER = logging.getLogger("test_log_ship")
 class Sender:
     def __init__(self):
         self.up = True
+        self.lose_reply = False   # the VM writes the batch, but the answer never arrives
         self.bodies = []
+        self.ids = []
 
     def __call__(self, url, body, batch_id=""):
         if not self.up:
             raise OSError("no route to the VM")
         self.bodies.append(body)
+        self.ids.append(batch_id)
+        if self.lose_reply:
+            raise OSError("the reply was lost")
         return True
 
 
@@ -73,6 +78,20 @@ class LogShip(unittest.TestCase):
         while restarted.ship_once():
             pass
         self.assertEqual(self.sent(), "a\nb\n")
+
+    def test_a_lost_reply_resends_the_same_batch_with_the_same_id_and_new_lines_get_another(self):
+        self.sender.lose_reply = True
+        self.write("a\n")
+        self.assertFalse(self.shipper.ship_once())
+        self.write("b\n")
+        self.sender.lose_reply = False
+        restarted = log_ship.LogShipper(self.log, self.state, "http://vm/lines", LOGGER, post=self.sender)
+        while restarted.ship_once():
+            pass
+        self.assertEqual(self.sender.bodies, [b"a\n", b"a\n", b"b\n"])
+        self.assertTrue(all(self.sender.ids))
+        self.assertEqual(self.sender.ids[0], self.sender.ids[1])
+        self.assertNotEqual(self.sender.ids[1], self.sender.ids[2])
 
     def test_midnight_rotation_sends_the_rest_of_the_old_file_then_the_new_one(self):
         self.write("before\n")

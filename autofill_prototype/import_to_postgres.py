@@ -25,12 +25,15 @@ def import_files(files, database, check=True):
     Returns how many profile answers, wordings, links and pairs each side has afterwards."""
     profile, learned, pairs = files.read_profile(), files.read_learned(), files.read_pairs()
     links = files.read_links()
-    learned = keep_database_roots(learned, database.read_learned())
+    roots = translate_roots(learned, database.read_learned())   # all of it decided before anything is written
+    learned = [dict(r, root=roots.get(r["root"], r["root"])) for r in learned]
+    profile = {roots.get(root, root): value for root, value in profile.items()}
+    origins = {roots.get(root, root): origin for root, origin in files.read_origins().items()}
     database.write_learned(learned)  # the wordings first: an answer's origin and a pair point at wordings
     # Answers already in the database that the files do not hold stay (a first import must not wipe what the
     # website saved since); an answer in both takes the file's value and the file's origin (4.2). The read, the
     # merge and the write happen under one lock, so a save from the website meanwhile is not lost.
-    profile = database.import_profile(profile, files.read_origins())
+    profile = database.import_profile(profile, origins)
     database.write_links(links)  # the links too: the data on the PC must keep who was joined to whom
     database.write_pairs(pairs)
     counts = {"answers": (len(profile), len(database.read_profile())),
@@ -44,15 +47,39 @@ def import_files(files, database, check=True):
     return counts
 
 
-def keep_database_roots(learned, existing):
-    """The rows to write: a wording the database already has keeps its root there (write_learned would move it and
-    bump the mapping version, changing what users already fill); the files' different root is only reported."""
-    roots = {r["wording"]: r["root"] for r in existing}
-    different = [r["wording"] for r in learned if roots.get(r["wording"], r["root"]) != r["root"]]
-    if different:
-        logger.warning("%d wording(s) have another root in the database and keep it: %s",
-                       len(different), ", ".join(different[:5]))
-    return [r for r in learned if r["wording"] not in different]
+def translate_roots(learned, existing):
+    """{the files' root: the root it gets in the database}, for the roots that change; the others are not in it.
+    A wording the database already has keeps its root there (write_learned would move it and bump the mapping
+    version, changing what users already fill), so the files' root of that wording becomes the database's, and
+    the profile answers and origins under it follow. A new question root (q7) the database already uses for
+    another group gets a free number. ValueError, before anything is written, when the two cannot be
+    reconciled: one file root split over two database roots, or two file roots landing on one."""
+    in_database = {r["wording"]: r["root"] for r in existing}
+    roots = {}
+    for r in learned:
+        theirs = in_database.get(r["wording"])
+        if theirs is not None and theirs != r["root"] and roots.setdefault(r["root"], theirs) != theirs:
+            raise ValueError("the wordings of %r are in different groups in the database (%r and %r)"
+                             % (r["root"], roots[r["root"]], theirs))
+    in_file = list(dict.fromkeys(r["root"] for r in learned))
+    claimed = {r["root"] for r in learned if in_database.get(r["wording"]) == r["root"]}
+    taken = set(in_database.values()) | set(in_file) | set(roots.values())
+    numbers = [n for n in map(tables.question_number, taken) if n is not None]
+    free = max(numbers, default=0)
+    for root in in_file:
+        if root in roots or tables.question_number(root) is None:
+            continue
+        if root in set(in_database.values()) and root not in claimed:   # the database's q7 is another group
+            free += 1
+            roots[root] = "q%d" % free
+    landing = [roots.get(root, root) for root in in_file]
+    if len(set(landing)) != len(landing):
+        raise ValueError("two groups of the files would become one group in the database: %s" % sorted(
+            root for root in in_file if landing.count(roots.get(root, root)) > 1))
+    if roots:
+        logger.warning("%d group(s) of the files get another root in the database: %s", len(roots),
+                       ", ".join("%s->%s" % item for item in list(roots.items())[:5]))
+    return roots
 
 
 def database_name():
