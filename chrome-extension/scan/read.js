@@ -127,7 +127,8 @@
     } else if (type === 'dropdown') {
       value = text(el);
     } else if (el.tagName === 'SELECT') {
-      value = [...el.selectedOptions].filter((o) => o.value).map(text).join('; ');
+      // an option with no value attribute has its text as its value: the extension's own placeholder words decide
+      value = [...el.selectedOptions].filter((o) => o.value && !AUTOFILL_PLACEHOLDER_WORDS.test(text(o))).map(text).join('; ');
     } else if (type === 'search-select') {
       // The picked items sit beside the search box; the box itself only holds the search text.
       const box = el.closest(WRAPPER)
