@@ -101,6 +101,18 @@ class LogShip(unittest.TestCase):
             pass
         self.assertEqual(self.sent(), "before\nafter\n")
 
+    def test_a_log_emptied_and_grown_past_the_saved_place_starts_over_under_a_new_id(self):
+        self.write("a1\n")
+        while self.shipper.ship_once():
+            pass
+        first_id = self.sender.ids[-1]
+        with open(self.log, "wb") as f:   # emptied, and written again to a size past the saved place
+            f.write(b"new one\nnew two\nnew three\n")
+        while self.shipper.ship_once():
+            pass
+        self.assertEqual(self.sender.bodies[-1], b"new one\nnew two\nnew three\n")
+        self.assertNotEqual(self.sender.ids[-1], first_id)
+
     def test_the_vm_being_off_is_said_once(self):
         self.sender.up = False
         self.write("a\n")

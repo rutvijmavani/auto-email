@@ -549,8 +549,8 @@ def resume_passed_candidate():
     after = judge(m, pairs)
     print("a candidate that passed its check was never promoted (the earlier run stopped): checking it again")
     used, why, record = report(before, after, pairs, m.version)
+    train_again(after, pairs)   # before promotion: a stop after it still has the marks of missed pairs cleared
     used, why = go_live(used, why, model_store.stamp_of_run(model_store.CANDIDATE), record)
-    train_again(after, pairs)   # a pair you decided that this model still gets wrong is learned again, as after a run
     if used:
         print("it is live now. Restart server.py to use it.")
     else:
@@ -631,8 +631,8 @@ def run_night():
     for r in todo:
         r["learned"] = model_store.CANDIDATE_STAMP
     tables.save_pair_columns(todo, "learned")
+    train_again(after, pairs)   # before promotion: a stop after it still has the marks of missed pairs cleared
     used, why = go_live(used, why, run, record)
-    train_again(after, pairs)
     email_new_failed(tables.read_pairs(), emailed)   # the wrong pairs of this check, before you are asked about them
     review_failed()  # your answers here are trained the next run
     if used:

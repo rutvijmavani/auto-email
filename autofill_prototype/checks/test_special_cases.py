@@ -3,6 +3,7 @@ Run through run.py (it needs the server's own Python)."""
 import os
 import sys
 import unittest
+from unittest import mock
 
 import data_guard  # noqa: F401  (first: checks never see the real answers)
 
@@ -17,6 +18,7 @@ class CompanyHistoryDefault(unittest.TestCase):
         store.profile = profile
         return store
 
+    @mock.patch.dict(tables.DEFAULTS, {"worked_here_before": "no"}, clear=True)   # not the run's environment
     def test_no_until_the_user_says_otherwise(self):
         self.assertEqual(self.store({}).value("worked_here_before"), "no")
 

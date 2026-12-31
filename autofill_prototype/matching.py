@@ -174,17 +174,17 @@ class Matcher:
         return {self.store.root_of[w] for w in blanked if w in self.store.root_of}
 
     def refresh(self, asked, blanked=()):
-        """A join later on the page can move a wording to another group, or blank a shared answer that two
-        stored values fought over: every answer given earlier is read again from its final group."""
+        """A join later on the page can move a wording to another group, blank a shared answer that two
+        stored values fought over, or bring a value to a group that had none: every answer given earlier,
+        blank ones too, is read again from its final group."""
         blank = self.blank_roots(blanked)
         for answer, text in asked:
-            if not answer["value"]:
-                continue
             root = self.store.root_of[text.lower()]
             value = "" if root in blank else self.store.value(root)
-            if (value, root) != (answer["value"], answer["root"]):
-                answer.update(value=value, root=root if value else "",
-                              how=answer["how"] if value else "no match: joined answers differ")
+            if (value, root if value else "") != (answer["value"], answer["root"]):
+                how = ("matched: joined later on this page" if not answer["value"] else answer["how"]) if value \
+                    else "no match: joined answers differ"
+                answer.update(value=value, root=root if value else "", how=how)
 
     @staticmethod
     def shown_unchanged(answer, value):

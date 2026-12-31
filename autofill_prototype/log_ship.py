@@ -43,6 +43,7 @@ class LogShipper:
         self.generation = 0   # counts the times the followed file was emptied; part of every batch id
         self.limit = settings.MAX_BYTES   # the most bytes of one request; halved when the receiver says 413
         self.too_big = False   # the last send was refused by the receiver as too large (HTTP 413)
+        self.tail = None   # fingerprint of the bytes just before the saved offset (None: not known, e.g. an old state)
 
     # -- where we stopped ---------------------------------------------------
     def _load(self):
@@ -51,6 +52,7 @@ class LogShipper:
                 state = json.load(f)
             pending = state.get("pending_end")
             self.generation = int(state.get("generation", 0))
+            self.tail = state.get("tail")
             return (int(state["inode"]), int(state["offset"]), None if pending is None else int(pending),
                     state.get("pending_digest"))
         except (OSError, ValueError, KeyError, TypeError):
@@ -61,7 +63,10 @@ class LogShipper:
         the VM answers, so a retry (also after a restart) sends exactly the same lines under the same id, even if
         the file has grown since; if the bytes are not the same any more, it is not a retry."""
         tmp = self.state_path + ".tmp"
+        self.tail = self._tail_digest(inode, offset)
         state = {"inode": inode, "offset": offset, "generation": self.generation}
+        if self.tail:
+            state["tail"] = self.tail
         if pending_end is not None:
             state["pending_end"] = pending_end
             if digest is not None:
@@ -71,6 +76,28 @@ class LogShipper:
         os.replace(tmp, self.state_path)
 
     # -- what is new --------------------------------------------------------
+    def _tail_digest(self, inode, offset):
+        """Fingerprint of the (at most TAIL_BYTES) bytes just before `offset` in the file with this inode; None at
+        the start of a file or when the file cannot be read. Kept with the offset: a log that was emptied and has
+        grown past the offset again no longer has these bytes there."""
+        path = self._file_with_inode(inode) if offset > 0 else None
+        if path is None:
+            return None
+        try:
+            with open(path, "rb") as f:
+                if os.fstat(f.fileno()).st_ino != inode:
+                    return None
+                start = max(0, offset - settings.TAIL_BYTES)
+                f.seek(start)
+                data = f.read(offset - start)
+        except OSError:
+            return None
+        return fingerprint(data) if len(data) == offset - start else None
+
+    def _same_tail(self, inode, offset):
+        """False when the bytes before the saved offset are not the ones that were there (the file was replaced)."""
+        return self.tail is None or offset == 0 or self._tail_digest(inode, offset) == self.tail
+
     def _backups(self):
         """The midnight backups (<log>.<date>), oldest first."""
         folder, name = os.path.split(self.log_path)
@@ -162,7 +189,8 @@ class LogShipper:
             self.generation += 1   # a file that later reuses an inode number cannot repeat an old batch id)
             self._save(self._inode_after(inode, now), 0)
             return True
-        if os.path.getsize(path) < offset:   # the file was emptied: start over, as a new generation of batch ids
+        if os.path.getsize(path) < offset or not self._same_tail(inode, offset):   # the file was emptied (and may
+            # have grown past the offset again): start over, as a new generation of batch ids
             self.generation += 1
             offset, pending_end = 0, None
             self._save(inode, 0)

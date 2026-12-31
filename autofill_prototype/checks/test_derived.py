@@ -60,6 +60,8 @@ class DerivedInTheStore(unittest.TestCase):
     def test_a_value_typed_on_a_form_is_not_saved(self):
         store = tables.Store(tables.FileStorage())
         store.set_value("derived_latest_company", "Typed Inc", "Current employer")
+        self.assertEqual(store.value("derived_latest_company"), "Initech")   # at once, not only after a reload
+        self.assertNotIn("derived_latest_company", profile_file.read_profile(self.folder))
         self.assertEqual(tables.Store(tables.FileStorage()).value("derived_latest_company"), "Initech")
 
     def test_a_change_in_the_list_shows_at_once(self):

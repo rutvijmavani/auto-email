@@ -29,6 +29,9 @@ def reset(what):
             print("the candidate had been promoted, so it is the live model now; use 'previous' to go back from it")
         print("candidate deleted; %d pair(s) will be learned again" % model_store.drop_candidate())
     elif what == "previous":
+        if finished == "going back":
+            print("the previous model is live again (the stopped going back was finished above)")
+            return 0
         count = model_store.go_back()
         if count is None:
             print("Cannot go back: there is no previous model, or the live model has no stamp "
