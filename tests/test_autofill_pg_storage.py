@@ -374,7 +374,7 @@ class TestPostgresVectors(StorageCase):
         self.assertEqual(self.pg.nearest([1.0, 0.05, 0.0], 1, "north"), ["Near north"])   # the exclusion ignores case
 
     def test_equal_distances_come_back_in_the_order_the_wordings_were_added(self):
-        order = [r["wording"] for r in LEARNED]
+        order = ["North", "Near north", "East", "Up"]   # the wordings setUp added, in that order
         self.pg.save_vectors({w: [0.0, 1.0, 0.0] for w in order})   # every wording the same distance away
         for _ in range(3):
             self.assertEqual(self.pg.nearest([0.0, 1.0, 0.0], len(order), "nothing"), order)
