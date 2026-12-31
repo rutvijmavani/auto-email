@@ -1,6 +1,7 @@
 # outreach/report_templates/base.py — Shared HTML email scaffold
 
 import smtplib
+import ssl
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from config import EMAIL, APP_PASSWORD
@@ -189,7 +190,7 @@ def send_report_email(subject, html_body):
         msg.attach(MIMEText(html_body, "html", "utf-8"))
 
         with smtplib.SMTP("smtp.gmail.com", 587, timeout=30) as server:
-            server.starttls()
+            server.starttls(context=ssl.create_default_context())   # the server's certificate is checked
             server.login(EMAIL, APP_PASSWORD)
             server.send_message(msg)
 
