@@ -136,6 +136,10 @@ class FileStorage:
     def read_origins(self):
         return read_origins(DATA)
 
+    def read_all_profile_keys(self):
+        """The files hold one person: the answer names of that profile."""
+        return set(self.read_profile())
+
     def write_profile(self, profile, origins=None):
         write_profile(DATA, profile)
         write_origins(DATA, origins or {})

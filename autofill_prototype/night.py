@@ -512,14 +512,20 @@ def report(before, after, pairs, old_model):
     return used, why, record
 
 
-def train_again(scores, pairs):
-    """A pair you decided that the new model still gets wrong stays in the training table."""
+def still_wrong(scores, pairs):
+    """The rows of the pairs you decided that the model with these scores still gets wrong, with their mark cleared
+    so they are trained again."""
     rows = tables.read_pairs()
     failed = [r for (a, b, _), score in zip(pairs, scores) for r in pair_rows(rows, a, b)
               if r.get("admin") and (score >= matching.THRESHOLD) != (r["admin"] == "same")]
     for r in failed:
         r["learned"] = ""
-    tables.save_pair_columns(failed, "learned")
+    return failed
+
+
+def train_again(scores, pairs):
+    """A pair you decided that the new model still gets wrong stays in the training table."""
+    tables.save_pair_columns(still_wrong(scores, pairs), "learned")
 
 
 def go_live(used, why, run, record):
@@ -630,8 +636,9 @@ def run_night():
         model_store.mark_passed(run)   # before the pairs are marked: a stop before promote() is resumed next run
     for r in todo:
         r["learned"] = model_store.CANDIDATE_STAMP
-    tables.save_pair_columns(todo, "learned")
-    train_again(after, pairs)   # before promotion: a stop after it still has the marks of missed pairs cleared
+    # the marks and the cleared marks of the pairs still wrong are one write, after the others: a stop cannot
+    # leave a wrong pair marked as learned (and before promotion, so a stop after it still has them cleared)
+    tables.save_pair_columns(todo + still_wrong(after, pairs), "learned")
     used, why = go_live(used, why, run, record)
     email_new_failed(tables.read_pairs(), emailed)   # the wrong pairs of this check, before you are asked about them
     review_failed()  # your answers here are trained the next run

@@ -28,7 +28,7 @@ def import_files(files, database, check=True):
     origins = files.read_origins()
     # all of it decided before anything is written
     roots = translate_roots(learned, database.read_learned(), database.read_profile(), profile,
-                            [*profile, *origins])
+                            [*profile, *origins], database.read_all_profile_keys())
     learned = [dict(r, root=roots.get(r["root"], r["root"])) for r in learned]
     profile = {roots.get(root, root): value for root, value in profile.items()}
     origins = {roots.get(root, root): origin for root, origin in origins.items()}
@@ -51,7 +51,7 @@ def import_files(files, database, check=True):
     return counts
 
 
-def translate_roots(learned, existing, database_profile=None, file_profile=None, file_keys=()):
+def translate_roots(learned, existing, database_profile=None, file_profile=None, file_keys=(), other_keys=()):
     """{the files' root: the root it gets in the database}, for the roots that change; the others are not in it.
     A wording the database already has keeps its root there (write_learned would move it and bump the mapping
     version, changing what users already fill), so the files' root of that wording becomes the database's, and
@@ -62,7 +62,8 @@ def translate_roots(learned, existing, database_profile=None, file_profile=None,
     the names of the files' answers and origins; their names are taken like the wordings' roots, as
     Store.next_root takes them. An answer no wording uses (an orphan) has nothing to be recognised by on a second
     import but its value: an orphan of the database with the same value is that answer again, not a new one.
-    Wordings are compared whatever their case, as the Store reads them."""
+    Wordings are compared whatever their case, as the Store reads them. other_keys: the answer names of every
+    user's profile in the database: a number one of them uses is not given to another group either."""
     database_profile, file_profile = database_profile or {}, file_profile or {}
     in_database = {r["wording"].lower(): r["root"] for r in existing}
     homes = {}   # file root -> the roots its wordings have in the database
@@ -83,7 +84,7 @@ def translate_roots(learned, existing, database_profile=None, file_profile=None,
     in_file = list(dict.fromkeys([*(r["root"] for r in learned), *file_keys]))
     claimed = {root for root, theirs in homes.items() if root in theirs}
     with_wordings = set(in_database.values())
-    used_in_database = with_wordings | set(database_profile)
+    used_in_database = with_wordings | set(database_profile) | set(other_keys)
     orphans = {root: value for root, value in database_profile.items()
                if value and root not in with_wordings and tables.question_number(root) is not None}
     in_wordings = {r["root"] for r in learned}   # the files' roots that have wordings

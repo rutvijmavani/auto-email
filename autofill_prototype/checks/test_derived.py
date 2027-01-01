@@ -10,6 +10,7 @@ import data_guard  # noqa: F401  (first: checks never see the real answers)
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")))
 
 import derived  # noqa: E402
+import derived_settings  # noqa: E402
 import profile_file  # noqa: E402
 import tables  # noqa: E402
 
@@ -17,9 +18,19 @@ JOBS = [{"employer": "Initech", "title": "Lead", "start": "2024-02"},
         {"employer": "Acme", "title": "Engineer", "start": "2020-01"}, {"employer": "", "title": ""}]
 SCHOOLS = [{"school": "A", "degree": "B.S. Computer Science"}, {"school": "B", "degree": "MBA"},
            {"school": "C", "degree": "Diploma"}]
+LEVELS = "highschool|high school|diploma|ged,associate|aa|as|aas,bachelor|bachelors|bs|ba|bsc|btech|be,master|masters|ms|ma|msc|mba|mtech|me,doctor|doctorate|phd|dphil|md|jd"
+
+
+def pin_degree_levels(case):
+    """The tests run on a fixed list of degree levels, whatever AUTOFILL_DEGREE_LEVELS says."""
+    case.addCleanup(setattr, derived_settings, "DEGREE_LEVELS", derived_settings.DEGREE_LEVELS)
+    derived_settings.DEGREE_LEVELS = LEVELS
 
 
 class DerivedValues(unittest.TestCase):
+    def setUp(self):
+        pin_degree_levels(self)
+
     def test_values_come_from_the_lists(self):
         got = derived.compute({"jobs": JOBS, "schools": SCHOOLS})
         self.assertEqual(got["derived_latest_company"], "Initech")
@@ -47,6 +58,7 @@ class DerivedValues(unittest.TestCase):
 
 class DerivedInTheStore(unittest.TestCase):
     def setUp(self):
+        pin_degree_levels(self)
         self.folder = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.folder, True)
         self.saved = tables.DATA

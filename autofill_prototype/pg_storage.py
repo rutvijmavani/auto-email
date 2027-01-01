@@ -61,6 +61,12 @@ class PostgresStorage:
                 origins[root] = {"written_by": texts[v["written_by"]], **({"previous": v["previous"]} if v.get("previous") else {})}
         return origins
 
+    def read_all_profile_keys(self):
+        """The answer names every user's profile holds (question roots such as "7" are shared by all users)."""
+        with get_conn() as conn:
+            rows = conn.execute("SELECT DISTINCT jsonb_object_keys(profile) AS k FROM autofill_profile").fetchall()
+        return {r["k"] for r in rows}
+
     def read_origins(self):
         with get_conn() as conn:
             return self._origins_in(conn, self._read_column_in(conn))

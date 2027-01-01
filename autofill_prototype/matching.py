@@ -67,13 +67,7 @@ class Matcher:
     def __init__(self):
         started = time.time()
         self.emb = SentenceTransformer(os.path.join(MODELS, "m_emb"), device="cpu", model_kwargs={"dtype": "float32"})
-        live = model_store.has(model_store.LIVE)
-        folder = model_store.LIVE if live else os.path.join(MODELS, QUORA)
-        # the stamp the model got when it went live; a model from before stamps existed shows its folder date
-        self.version = ((model_store.stamp_of(folder)
-                         or time.strftime("trained %Y-%m-%d %H:%M", time.localtime(os.path.getmtime(folder))))
-                        if live else QUORA)
-        self.quora = load_quora(folder)
+        folder, self.version, self.quora = self.load_live()
         # picks a dropdown choice when no choice has the stored text (choose.py)
         self.nli = CrossEncoder(os.path.join(MODELS, "m_nli"), device="cpu", model_kwargs={"dtype": "float32"})
         self.entails = next(i for i, name in self.nli.model.config.id2label.items() if name.lower() == "entailment")
@@ -82,6 +76,22 @@ class Matcher:
         self.index = make_index(self.store, self.embed)
         self.index.sync()
         logger.info("models ready in %.0f s (quora: %s)", time.time() - started, folder)
+
+    @staticmethod
+    def load_live():
+        """(folder, version, model) of the live model. The version is read before and after the weights: a night run
+        that promotes a model meanwhile changes it, and then the load is done again, so the version always names
+        the weights that were loaded."""
+        while True:
+            live = model_store.has(model_store.LIVE)
+            folder = model_store.LIVE if live else os.path.join(MODELS, QUORA)
+            stamp = model_store.stamp_of(folder) if live else ""
+            quora = load_quora(folder)
+            if not live or model_store.stamp_of(folder) == stamp:
+                # the stamp the model got when it went live; a model from before stamps existed shows its folder date
+                version = ((stamp or time.strftime("trained %Y-%m-%d %H:%M", time.localtime(os.path.getmtime(folder))))
+                           if live else QUORA)
+                return folder, version, quora
 
     def embed(self, texts):
         new = [t for t in dict.fromkeys(texts) if t not in self.vectors]
