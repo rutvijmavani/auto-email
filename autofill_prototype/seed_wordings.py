@@ -32,6 +32,11 @@ def is_seeded(wording):
     return wording.lower() in {w.lower() for w, _ in seeds()}
 
 
+def owners_of(root):
+    """The wordings (lower case) seeded to this root."""
+    return {w.lower() for w, r in seeds() if r == root}
+
+
 def seeded_together(a, b):
     """True when both wordings are on the seed list under one root: that is why they share an answer."""
     roots = {}

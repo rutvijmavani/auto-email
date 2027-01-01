@@ -295,6 +295,7 @@ class Store:
             self.origins[root] = dict(origin)
         else:
             self.origins.pop(root, None)
+        self.profile.update(derived.compute(self.profile))   # a name or a list changed: what is worked out from it follows
         self.storage.write_profile(self.profile, self.origins)
 
     def save_learned(self):
@@ -362,8 +363,10 @@ class Store:
         between them is removed, and the group falls apart along the links that are left. With no link
         between them, nobody knows which link is wrong: that is left for you to review."""
         root = self.root_of.get(a.lower())
-        if not root or root != self.root_of.get(b.lower()):
+        if not root or not self.root_of.get(b.lower()):
             return ""
+        if root != self.root_of.get(b.lower()):
+            return self._finish_interrupted_split(a, b)
         links = self.storage.read_links()
         link = link_groups.link_between(a, b, links)
         if link is None and seed_wordings.seeded_together(a, b):
@@ -371,13 +374,19 @@ class Store:
                     "(AUTOFILL_SEED_WORDINGS) and move it to its own root by hand")
         if link is None:
             return "they share an answer through other questions, with no link between them: review them by hand"
-        side = link_groups.connected(link[0], [x for x in links if x != link])
-        if link[1].lower() not in side and self._returns_to_seed(side):
-            return ("one of them is on the seed list, so it would go back to its seeded root when the data loads: "
-                    "take it off the list (AUTOFILL_SEED_WORDINGS) first")
+        rest = [x for x in links if x != link]
+        side = link_groups.connected(link[0], rest)
         if link[1].lower() in side:
             self.storage.remove_link(*link)
             return "that link is removed, but they are still joined through other questions: review them by hand"
+        if root in self.fields and seed_wordings.owners_of(root) & side:
+            # the side that holds the seeded wordings of a named answer keeps its name: the other side moves
+            side = link_groups.connected(link[1], rest)
+            if seed_wordings.owners_of(root) & side:
+                return "both sides hold a seeded wording of %s: take the wrong one off the seed list first" % root
+        if self._returns_to_seed(side):
+            return ("one of them is on the seed list, so it would go back to its seeded root when the data loads: "
+                    "take it off the list (AUTOFILL_SEED_WORDINGS) first")
         note = self._move_to_new_root(side)   # the answer and the wordings move first, the link goes last:
         self.storage.remove_link(*link)       # a failure in between loses nothing, and the split can be run again
         return note
@@ -389,6 +398,8 @@ class Store:
         if refusal:
             return refusal   # nothing is changed
         own, moving = self._leaving(wording)
+        if any(self.root_of.get(n.lower()) != self.root_of.get(s.lower()) for n, s in own):
+            return "; ".join(filter(None, (self._finish_interrupted_split(n, s) for n, s in own)))   # a move that stopped
         note = self._move_to_new_root(moving)
         for new, saved in own:   # the links go after the move (see split)
             self.storage.remove_link(new, saved)
@@ -396,6 +407,21 @@ class Store:
             note += ("; it is on the seed list, so it goes back to its seeded root when the data loads: "
                      "take it off the list (AUTOFILL_SEED_WORDINGS) by hand if it is wrong")
         return note
+
+    def _finish_interrupted_split(self, a, b):
+        """A link between two wordings that are already on different roots is what a split or a leave that stopped
+        after the wordings moved leaves behind. If the wording that wrote an answer moved away from it, the old
+        name gets its earlier answer back (the last step that stopped); then the link goes."""
+        link = link_groups.link_between(a, b, self.storage.read_links())
+        if link is None:
+            return ""
+        for root in {self.root_of[a.lower()], self.root_of[b.lower()]}:
+            origin = self.origins.get(root, {})
+            writer = origin.get("written_by", "").lower()
+            if writer and self.root_of.get(writer, root) != root:
+                self.set_value(root, origin.get("previous", ""))
+        self.storage.remove_link(*link)
+        return "separated (an earlier split had stopped half way; it is finished now)"
 
     def _leaving(self, wording):
         """(the links this wording was joined by, the wordings (lower case) that leave with it)."""
@@ -406,7 +432,13 @@ class Store:
     def cannot_leave(self, wording):
         """Why leave_group would be undone at the next load (a seeded wording alone on a blank root goes back to
         its seeded root, as in split); "" when it can leave."""
-        if self._returns_to_seed(self._leaving(wording)[1]):
+        moving = self._leaving(wording)[1]
+        root = self.root_of.get(wording.lower())
+        if (root in self.fields and seed_wordings.owners_of(root) & moving
+                and any(r["root"] == root and r["wording"].lower() not in moving for r in self.learned)):
+            return ("it carries a seeded wording of %s, so the name would leave with it: "
+                    "take it off the seed list (AUTOFILL_SEED_WORDINGS) first; its link stays suspended until then" % root)
+        if self._returns_to_seed(moving):
             return ("it is on the seed list, so it would go back to its seeded root when the data loads: "
                     "take it off the list (AUTOFILL_SEED_WORDINGS) first; its link stays suspended until then")
         return ""
@@ -452,7 +484,10 @@ class Store:
         row = self.row(wording.lower())
         if row is None or wording.lower() in self.suspended:
             return False
-        return next(r for r in self.learned if r["root"] == row["root"]) is not row
+        if next(r for r in self.learned if r["root"] == row["root"]) is not row:
+            return True
+        # first of its root by order, but joined to another wording later (asked again, joined as the new one): it has a link
+        return any(new.lower() == wording.lower() for new, _ in self.storage.read_links())
 
     def suspend(self, wording):
         self._set_suspended(wording, True)

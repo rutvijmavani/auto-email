@@ -129,6 +129,8 @@ class ServerCheck(unittest.TestCase):
     def test_secret_questions_get_no_answer(self):
         self.assertEqual(self.fill("Social Security Number", "Date of birth", "Password"), [])
         self.assertEqual(self.save(("Date of Birth", "1/1/2000", False, "")), {"saved": 0})
+        self.assertEqual(self.save(("DOB", "1/1/2000", False, "")), {"saved": 0})
+        self.assertEqual(self.save(("Birth date", "1/1/2000", False, "")), {"saved": 0})
 
     def test_signature_is_the_legal_name(self):
         self.assertEqual(self.fill("I certify. Type your full name", sign=True)[0]["value"], "Samuel Rivera")

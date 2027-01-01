@@ -36,10 +36,11 @@ def import_files(files, database, check=True):
     # Answers already in the database that the files do not hold stay (a first import must not wipe what the
     # website saved since); an answer in both takes the file's value and the file's origin (4.2). The read, the
     # merge and the write happen under one lock, so a save from the website meanwhile is not lost.
-    profile = database.import_profile(profile, origins)
+    in_files = len(profile)   # import_profile returns what the database holds afterwards: not the files' count
+    database.import_profile(profile, origins)
     database.write_links(links)  # the links too: the data on the PC must keep who was joined to whom
     database.write_pairs(pairs)
-    counts = {"answers": (len(profile), len(database.read_profile())),
+    counts = {"answers": (in_files, len(database.read_profile())),
               "wordings": (len(learned), len(database.read_learned())),
               "links": (len(links), len(database.read_links())),
               "pairs": (len(pairs), len(database.read_pairs()))}
@@ -75,7 +76,7 @@ def translate_roots(learned, existing, database_profile=None, file_profile=None,
                              % (root, ", ".join(sorted(theirs))))
     for root, theirs in homes.items():
         target = next(iter(theirs))
-        if root not in theirs and tables.question_number(root) is None and tables.question_number(target) is not None:
+        if root not in theirs and tables.question_number(root) is None:   # a named answer keeps its name
             raise ValueError("%r is a named answer in the files, but its wordings are %s in the database: "
                              "it would lose its name" % (root, target))
     roots = {root: next(iter(theirs)) for root, theirs in homes.items() if root not in theirs}

@@ -535,7 +535,7 @@ def go_live(used, why, run, record):
     return used, why
 
 
-def resume_passed_candidate():
+def resume_passed_candidate(emailed):
     """Nothing is left to train. A candidate whose check passed but was never promoted (the run was stopped
     between marking its pairs and promoting it) is checked again against the live model on today's questions
     (your answers may have changed since) and goes live only if it passes now."""
@@ -551,6 +551,8 @@ def resume_passed_candidate():
     used, why, record = report(before, after, pairs, m.version)
     train_again(after, pairs)   # before promotion: a stop after it still has the marks of missed pairs cleared
     used, why = go_live(used, why, model_store.stamp_of_run(model_store.CANDIDATE), record)
+    email_new_failed(tables.read_pairs(), emailed)   # as after a trained run: this check found wrong pairs too
+    review_failed()
     if used:
         print("it is live now. Restart server.py to use it.")
     else:
@@ -588,7 +590,7 @@ def run_night():
     if len(new) > len(todo):
         print("%d pairs wait for your answer and are not trained" % (len(new) - len(todo)))
     if not todo:
-        resume_passed_candidate()
+        resume_passed_candidate(emailed)
         return
     store = tables.Store()  # Gemma's "same" on two profile fields is "different" too
     target = [1.0 if settle(store, r["new"], r["saved"], r.get("admin") or r["gemma"]) == "same" else 0.0

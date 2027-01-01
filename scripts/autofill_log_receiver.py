@@ -16,6 +16,7 @@ import os
 import socket
 import sys
 import threading
+import time
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -162,6 +163,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def setup(self):
         super().setup()
+        self.started = time.monotonic()
         # One deadline for the whole request, headers and body: a sender that sends a byte at a time never
         # keeps a thread longer than this.
         self.deadline = threading.Timer(config.AUTOFILL_LOG_RECEIVER_TOTAL_TIMEOUT_S, self._expire)
@@ -199,7 +201,12 @@ class Handler(BaseHTTPRequestHandler):
         body = self.rfile.read(size)
         if len(body) != size:   # the sender stopped early: a cut batch is never written or remembered
             return self.reply(400, {"error": "body shorter than its length"})
-        with self.write_lock:
+        # The lock waits only as long as the request has left of its total time: a stuck writer never parks every
+        # other request behind it for good; the sender keeps its lines and sends them again.
+        left = config.AUTOFILL_LOG_RECEIVER_TOTAL_TIMEOUT_S - (time.monotonic() - self.started)
+        if left <= 0 or not self.write_lock.acquire(timeout=left):
+            return self.reply(503, {"error": "busy"})
+        try:
             if batch and batch in self.recent:   # a retry of lines already written: say so, write nothing twice
                 return self.reply(200, {"written": 0, "dropped": 0, "duplicate": True})
             try:
@@ -212,6 +219,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.recent.append(batch)
                 self.partial.pop(batch, None)
                 save_state(self.state_path, self.recent, self.partial)
+        finally:
+            self.write_lock.release()
         if dropped:
             logger.warning("autofill log receiver: %d of %d lines were not log lines and were dropped",
                            dropped, written + dropped)

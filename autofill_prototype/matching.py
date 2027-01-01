@@ -25,7 +25,7 @@ THRESHOLD = float(os.environ.get("AUTOFILL_THRESHOLD", "0.5"))
 NAME_ENDINGS = set(os.environ.get(
     "AUTOFILL_NAME_ENDINGS", "usa,us,inc,llc,ltd,corp,corporation,co").split(","))
 SECRET = re.compile(r"password|passcode|verification code|security (answer|code)|social security|\bssn\b|"
-                    r"national id|passport|tax id|card number|date of birth", re.I)
+                    r"national id|passport|tax id|card number|date of birth|\bdob\b|birth ?date", re.I)
 # "Given name as shown on your passport" asks for a name, which the profile holds; "Passport number" stays secret
 PASSPORT_NAME = re.compile(r"\bname\b", re.I)
 PASSPORT_NUMBER = re.compile(r"number|\bno\b|#|\bid\b|\bnum\b|expir|issu", re.I)

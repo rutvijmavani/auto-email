@@ -23,10 +23,20 @@ class Recording(unittest.TestCase):
         self.store = Unknowns(self.notify, self.path)
 
     def tearDown(self):
-        deadline = time.time() + 5   # no email worker may still be writing its marker into the deleted folder
-        while self.store.sending and time.time() < deadline:
-            time.sleep(0.01)
+        self.assertTrue(self.idle(self.store))   # no email worker may still be writing its marker into the deleted folder
         self.dir.cleanup()
+
+    @staticmethod
+    def idle(store):
+        """No email is under way. Looked at under the store's lock: the worker ends its send and writes its marker
+        inside that lock, so once the lock is free and nothing is sending, the marker is on disk."""
+        deadline = time.time() + 5
+        while time.time() < deadline:
+            with store.lock:
+                if not store.sending:
+                    return True
+            time.sleep(0.01)
+        return False
 
     def notify(self, subject, text):
         self.sent.append((subject, text))
@@ -36,10 +46,7 @@ class Recording(unittest.TestCase):
     def wait_sent(self, store):
         """The email worker of this store has finished (the email went out and its marker is written)."""
         self.assertTrue(self.done.wait(5))
-        deadline = time.time() + 5
-        while store.sending and time.time() < deadline:
-            time.sleep(0.01)
-        self.assertFalse(store.sending)
+        self.assertTrue(self.idle(store))
 
     def test_new_shape_is_kept_and_emailed(self):
         self.assertTrue(self.store.record(BODY))
