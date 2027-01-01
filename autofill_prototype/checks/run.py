@@ -71,7 +71,7 @@ def main():
         with tempfile.TemporaryDirectory(prefix="autofill-checks-data-") as data:
             # every check module loads in one process: none of them may ever see the real answers
             server = subprocess.run([SERVER_PYTHON, "-m", "unittest", "discover", "-s", HERE, "-p", "test_*.py"],
-                                    capture_output=True, text=True, env=dict(os.environ, AUTOFILL_DATA_DIR=data))
+                                    capture_output=True, text=True, env=dict(os.environ, AUTOFILL_CHECK_DATA_DIR=data))
         good.append(server.returncode == 0)
         say("%s      server" % ("ok  " if good[-1] else "FAIL"))
         say(server.stderr.strip())

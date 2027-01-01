@@ -139,6 +139,17 @@ class LogShipper:
                     continue
         return now
 
+    @staticmethod
+    def _size_of(path, inode):
+        """The size of the file at `path`, read from the opened file so it is the one with this inode; ROTATED
+        when it cannot be opened or holds another inode (renamed since it was looked up)."""
+        try:
+            with open(path, "rb") as f:
+                status = os.fstat(f.fileno())
+        except OSError:
+            return ROTATED
+        return status.st_size if status.st_ino == inode else ROTATED
+
     def _read_pending(self, path, offset, end, inode):
         """Exactly the bytes [offset, end) of a batch that was being sent; None when the file is too short (the
         batch cannot be rebuilt); ROTATED when the file opened is not the one with this inode (rotated since it
@@ -206,7 +217,10 @@ class LogShipper:
         same = self._same_tail(inode, offset)
         if same is ROTATED:   # rotated since it was looked up: the cursor and any pending batch are kept, the next
             return False      # round looks again
-        if os.path.getsize(path) < offset or not same:   # the file was emptied (and may
+        size = self._size_of(path, inode)
+        if size is ROTATED:   # the file at this path is not the one with the saved inode now: look again next round
+            return False
+        if size < offset or not same:   # the file was emptied (and may
             # have grown past the offset again): start over, as a new generation of batch ids
             self.generation += 1
             offset, pending_end = 0, None

@@ -103,6 +103,69 @@ class ModelStoreCheck(unittest.TestCase):
         model_store.heal()
         self.assertEqual(learned()["a"], "")
 
+    def make_live(self, text, stamp):
+        FakeModel(text).save_pretrained(model_store.LIVE)
+        with open(os.path.join(model_store.LIVE, model_store.STAMP_FILE), "w") as f:
+            f.write(stamp)
+
+    def journal(self, path, stamp):
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(stamp)
+
+    def test_a_promotion_stopped_after_live_moved_to_previous_is_finished(self):
+        self.make_live("old", "old stamp")
+        self.train("new", "a")
+        with open(os.path.join(model_store.CANDIDATE, model_store.STAMP_FILE), "w") as f:
+            f.write("s1")
+        self.journal(model_store.PROMOTING, "s1")
+        os.replace(model_store.LIVE, model_store.PREVIOUS)   # the stop: the first move is done, the second is not
+        self.assertEqual(model_store.recover(), "promotion")
+        self.assertEqual((weights(model_store.LIVE), weights(model_store.PREVIOUS)), ("new", "old"))
+        self.assertFalse(model_store.has(model_store.CANDIDATE))
+        self.assertEqual(learned()["a"], "s1")
+        self.assertFalse(os.path.exists(model_store.PROMOTING))
+
+    def test_a_promotion_stopped_before_the_pairs_were_stamped_is_finished(self):
+        self.train("new", "a")
+        with open(os.path.join(model_store.CANDIDATE, model_store.STAMP_FILE), "w") as f:
+            f.write("s2")
+        self.journal(model_store.PROMOTING, "s2")
+        os.replace(model_store.CANDIDATE, model_store.LIVE)   # both folders moved, the pairs still say "candidate"
+        self.assertEqual(model_store.recover(), "promotion")
+        self.assertEqual(learned()["a"], "s2")
+        self.assertFalse(os.path.exists(model_store.PROMOTING))
+
+    def test_an_empty_promotion_journal_is_only_removed(self):
+        self.train("new", "a")
+        self.journal(model_store.PROMOTING, "")
+        self.assertEqual(model_store.recover(), "")
+        self.assertTrue(model_store.has(model_store.CANDIDATE))
+        self.assertEqual(learned()["a"], "candidate")
+        self.assertFalse(os.path.exists(model_store.PROMOTING))
+
+    def test_going_back_stopped_after_live_was_deleted_is_finished(self):
+        self.train("one", "a")
+        model_store.promote()
+        self.train("two", "b")
+        stamp = model_store.promote()
+        self.journal(model_store.GOING_BACK, stamp)
+        shutil.rmtree(model_store.LIVE)   # the stop: the restamp and the delete are done, the move back is not
+        model_store.restamp(stamp, "")
+        self.assertEqual(model_store.recover(), "going back")
+        self.assertEqual(weights(model_store.LIVE), "one")
+        self.assertFalse(model_store.has(model_store.PREVIOUS))
+        self.assertEqual(learned()["b"], "")
+        self.assertFalse(os.path.exists(model_store.GOING_BACK))
+
+    def test_a_going_back_journal_with_nothing_left_to_move_is_only_removed(self):
+        self.make_live("one", "s3")
+        self.journal(model_store.GOING_BACK, "s3")   # the previous model had already moved back
+        self.assertEqual(model_store.recover(), "going back")   # it was a going back that had run through
+        self.journal(model_store.GOING_BACK, "")
+        self.assertEqual(model_store.recover(), "")
+        self.assertEqual(weights(model_store.LIVE), "one")
+        self.assertFalse(os.path.exists(model_store.GOING_BACK))
+
 
 if __name__ == "__main__":
     unittest.main()

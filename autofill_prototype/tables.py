@@ -87,6 +87,12 @@ def add_pairs(new_rows):
         write_pairs(rows)
 
 
+def _monitor_locked():
+    """monitor.csv is changed by the server (saves) and by the admin (resets) at the same time: each
+    read-change-write holds this lock (its own file, apart from the training lock)."""
+    return file_lock.waiting(MONITOR + ".lock", "monitor.csv is busy: another process kept it for too long")
+
+
 # ------------------------------------------------------------------ values
 def clean(text):
     return re.sub(r"\s+", " ", (text or "").replace("*", "")).strip()
@@ -188,17 +194,19 @@ class FileStorage:
 
     # The wording monitor (11.7): one row per user and wording.
     def count_monitor(self, events):
-        rows = {(r["user"], r["wording"]): r for r in self.read_monitor()}
-        for e in events:
-            add_event(rows.setdefault((LOCAL_USER, e["wording"]), zero_row(LOCAL_USER, e["wording"])), e)
-        write(MONITOR, MONITOR_COLS, list(rows.values()))
+        with _monitor_locked():
+            rows = {(r["user"], r["wording"]): r for r in self.read_monitor()}
+            for e in events:
+                add_event(rows.setdefault((LOCAL_USER, e["wording"]), zero_row(LOCAL_USER, e["wording"])), e)
+            write(MONITOR, MONITOR_COLS, list(rows.values()))
 
     def read_monitor(self):
         return [dict(r, appearances=int(r["appearances"] or 0), changes=int(r["changes"] or 0))
                 for r in read(MONITOR)]
 
     def reset_monitor(self, wording):
-        write(MONITOR, MONITOR_COLS, [r for r in read(MONITOR) if r["wording"] != wording])
+        with _monitor_locked():
+            write(MONITOR, MONITOR_COLS, [r for r in read(MONITOR) if r["wording"] != wording])
 
 
 # ------------------------------------------------------------------ answers
@@ -322,13 +330,18 @@ class Store:
         if derived.is_derived(keep) and not va and vb:   # a worked-out answer cannot take a stored one
             return "not joined: %s is worked out from the lists, so the answer of the other question would be lost" % keep
         # The surviving answer is saved first, with the origin it came from, then the wordings move, and only
-        # then is the dropped answer cleared: a failure in between never loses an answer.
-        self.set_value(keep, "" if clash else va or vb, origin=None if clash else self.origins.get(keep if va else drop))
+        # then is the dropped answer cleared: a failure in between never loses an answer. When the two fight,
+        # neither answer is touched before the wordings have moved (a failed write then changes nothing and the
+        # join can be run again); the shared answer is blanked right after.
+        if not clash:
+            self.set_value(keep, va or vb, origin=self.origins.get(keep if va else drop))
         for r in self.learned:
             if r["root"] == drop:
                 r["root"] = keep
                 self.root_of[r["wording"].lower()] = keep
         self.save_learned()
+        if clash:
+            self.set_value(keep, "")
         self.set_value(drop, "")
         self.storage.add_link(a, b)
         return "joined" + ("; the two stored answers differ, so it is blank until you answer again" if clash else "")
@@ -467,7 +480,10 @@ class Store:
         origin, new_root = self.origins.get(old, {}), self.next_root()
         moves_answer = origin.get("written_by", "").lower() in moving
         if moves_answer:   # the answer is saved under its new name first, with its origin (an unused name: nothing breaks)
-            self.set_value(new_root, self.stored(old), origin=origin)
+            # "previous" goes back to the old name below, so it is used up; it travels only when several linked
+            # wordings move together, which keep their restoration history
+            kept = origin if len(rows) > 1 else {k: v for k, v in origin.items() if k != "previous"}
+            self.set_value(new_root, self.stored(old), origin=kept)
         for r in rows:
             r["root"] = new_root
             self.root_of[r["wording"].lower()] = new_root
