@@ -1,0 +1,138 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Careers</title><meta property="og:site_name" content="Acme Careers"></head>
+<body>
+<h2 data-automation-id="progressBarActiveStep">My Information</h2>
+<form id="application">
+  <div data-automation-id="formField-source"><label for="first">First Name *</label><input id="first" type="text" required></div>
+
+  <div data-automation-id="formField-state"><label for="state">State</label>
+    <button id="state" type="button" aria-haspopup="listbox" data-options="Massachusetts|New Jersey|Texas">Select One</button>
+    <input type="text" tabindex="-1" name="state-hidden"></div>
+
+  <div data-automation-id="formField-phoneType"><label for="phoneType">Phone Device Type *</label>
+    <button id="phoneType" type="button" aria-haspopup="listbox" aria-required="true" data-options="Home|Mobile">Select One</button></div>
+
+  <div data-automation-id="formField-long"><label for="country">Country</label>
+    <button id="country" type="button" aria-haspopup="listbox" data-size="200" data-options="Canada|Mexico">Select One</button></div>
+
+  <div data-automation-id="formField-gender"><label for="gender">Gender</label>
+    <button id="gender" type="button" aria-haspopup="listbox" data-options="Man|Woman|Choose not to disclose">Select One</button></div>
+
+  <div data-automation-id="formField-resume"><label>Resume/CV</label><input id="resume" type="file"></div>
+
+  <button type="button" id="next">Next</button>
+</form>
+
+<!-- "My Experience": one work block the page already has, no school block yet -->
+<div>
+  <div id="work"><h3>Work Experience</h3><div><button data-automation-id="add-button">Add Another</button></div></div>
+  <div id="school" role="group" aria-labelledby="school-title"><div><h3 id="school-title">Education</h3></div><div><button data-automation-id="add-button">Add</button></div></div>
+</div>
+<script>
+const field = (id, label, box) => `<div data-automation-id="formField-x"><label for="${id}">${label}</label>${box}</div>`;
+const text = (id, label, required) => field(id, label, `<input id="${id}" type="text"${required ? ' aria-required="true"' : ''}>`);
+const date = (id, legend, parts) => `<fieldset data-date="${id}"><legend>${legend}</legend>` + parts.map((part) => `
+  <div id="${id}-dateSection${part}-display" aria-hidden="true">${part === 'Year' ? 'YYYY' : 'MM'}</div>
+  <input id="${id}-dateSection${part}-input" role="spinbutton" aria-label="${part}" data-automation-id="dateSection${part}-input">`)
+  .join('') + '</fieldset>';
+// a search box: Enter shows the results; a single result is picked at once, as Workday does
+const search = (id, label, options) => field(id, label, `<div data-automation-id="multiSelectContainer">
+  <input id="${id}" data-uxi-widget-type="selectinput" data-options="${options}" placeholder="Search">
+  <div data-automation-id="selectedItemList"></div><div class="results"></div></div>`);
+
+const pick = (input, name) => {
+  const pill = document.createElement('div');
+  pill.setAttribute('data-automation-id', 'selectedItem');
+  pill.textContent = name;
+  pill.addEventListener('keydown', (event) => { if (event.key === 'Delete') pill.remove(); });
+  input.parentElement.querySelector('[data-automation-id="selectedItemList"]').replaceChildren(pill);
+  input.parentElement.querySelector('.results').replaceChildren();
+};
+
+const wire = (block) => {
+  block.querySelectorAll('input[role="spinbutton"]').forEach((input) => input.addEventListener('input', () => {
+    document.getElementById(input.id.replace(/-input$/, '-display')).textContent = input.value.padStart(2, '0');
+    input.setAttribute('aria-valuenow', input.value);
+  }));
+  block.querySelectorAll('input[type="checkbox"]').forEach((box) => box.addEventListener('change', () => {
+    const entry = box.id.split('--')[0];
+    block.querySelector(`[data-date="${entry}--endDate"]`).hidden = box.checked;
+  }));
+  block.querySelectorAll('input[data-uxi-widget-type="selectinput"]').forEach((input) => {
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') input.parentElement.querySelector('.results').replaceChildren();
+      if (event.key !== 'Enter') return;
+      const found = input.dataset.options.split('|').filter((o) => o.toLowerCase().includes(input.value.toLowerCase()));
+      if (found.length === 1) { pick(input, found[0]); return; }
+      if (!found.length) { input.parentElement.querySelector('.results').textContent = 'No Items.'; return; }
+      input.parentElement.querySelector('.results').replaceChildren(...found.map((name) => {
+        const row = document.createElement('div');
+        row.setAttribute('data-automation-id', 'promptOption');
+        row.textContent = name;
+        row.addEventListener('click', () => pick(input, name));
+        return row;
+      }));
+    });
+  });
+};
+
+const add = (section, title, html) => {
+  const root = document.getElementById(section);
+  const number = root.querySelectorAll('[data-block]').length + 1;
+  const block = document.createElement('div');
+  block.dataset.block = number;
+  block.innerHTML = `<h4>${title} ${number}</h4>${html(number)}`;
+  root.querySelector('[data-automation-id="add-button"]').parentElement.before(block);
+  wire(block);
+};
+const work = (n) => {
+  const id = `workExperience-${n}`;
+  return text(`${id}--jobTitle`, 'Job Title *', true) + text(`${id}--companyName`, 'Company *', true)
+    + text(`${id}--location`, 'Location')
+    + `<input id="${id}--currentlyWorkHere" type="checkbox"><label for="${id}--currentlyWorkHere">I currently work here</label>`
+    + date(`${id}--startDate`, 'From *', ['Month', 'Year']) + date(`${id}--endDate`, 'To *', ['Month', 'Year'])
+    + field(`${id}--roleDescription`, 'Role Description', `<textarea id="${id}--roleDescription"></textarea>`);
+};
+const school = (n) => {
+  const id = `education-${n}`;
+  return search(`${id}--school`, 'School or University *', 'Boston University School of Law|Northeastern University|Northeastern University Online|Other')
+    + field(`${id}--degree`, 'Degree', `<button id="${id}--degree" type="button" aria-haspopup="listbox" data-options="Bachelors Degree|Masters Degree">Select One</button>`)
+    + search(`${id}--fieldOfStudy`, 'Field of Study', 'Computer Science|Computer Science and Math|History')
+    + text(`${id}--gradeAverage`, 'Overall Result (GPA)')
+    + date(`${id}--lastYearAttended`, 'To (Actual or Expected)', ['Year']);
+};
+const wireLists = () => document.querySelectorAll('button[aria-haspopup="listbox"]:not([data-wired])').forEach(listButton);
+// added a moment later, as the real page would
+document.querySelector('#work [data-automation-id="add-button"]').addEventListener('click',
+  () => setTimeout(() => add('work', 'Work Experience', work), 300));
+document.querySelector('#school [data-automation-id="add-button"]').addEventListener('click',
+  () => setTimeout(() => { add('school', 'Education', school); wireLists(); }, 300));
+add('work', 'Work Experience', work);
+</script>
+<script>
+function listButton(opener) {
+  opener.dataset.wired = 'yes';
+  let list = null;
+  const close = () => { list?.remove(); list = null; opener.removeAttribute('aria-controls'); };
+  opener.addEventListener('click', () => {
+    if (list) { close(); return; }
+    list = document.createElement('ul');
+    list.id = `${opener.id}-list`;
+    list.setAttribute('role', 'listbox');
+    list.tabIndex = -1;
+    opener.dataset.options.split('|').forEach((text) => {
+      const option = document.createElement('li');
+      option.setAttribute('role', 'option');
+      if (opener.dataset.size) option.setAttribute('aria-setsize', opener.dataset.size);
+      option.textContent = text;
+      option.addEventListener('click', () => { opener.textContent = text; close(); });
+      list.append(option);
+    });
+    list.addEventListener('keydown', (event) => { if (event.key === 'Escape') close(); });
+    document.body.append(list);
+    opener.setAttribute('aria-controls', list.id);
+  });
+}
+document.querySelectorAll('button[aria-haspopup="listbox"]').forEach(listButton);
+</script>
+</body></html>

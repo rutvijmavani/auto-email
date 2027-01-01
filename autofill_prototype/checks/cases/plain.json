@@ -1,0 +1,10 @@
+{
+  "url": "https://careers.acme.example.test/apply",
+  "answers": {
+    "Full Name": "Sam Rivera",
+    "Notice period": "No",
+    "Are you willing to relocate?": "Yes",
+    "Referral code": "ABC123"
+  },
+  "after": "#continue"
+}

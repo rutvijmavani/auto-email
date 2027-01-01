@@ -1,0 +1,29 @@
+{
+  "url": "https://acme.wd1.myworkdayjobs.com/en-US/careers/job/Engineer_R1/apply/applyManually",
+  "answers": {
+    "First Name": "Sam",
+    "State": {"value": "NJ", "root": "state"},
+    "Phone Device Type": "Mobile",
+    "Country": {"value": "United States", "root": "country"},
+    "Gender": {"value": "Male", "root": "gender"}
+  },
+  "choices": {
+    "State": {"option": "New Jersey", "method": "lookup"}
+  },
+  "history": {
+    "bad_dates": [],
+    "work": [
+      {"employer": "Initech", "title": "Engineer", "city": "Boston", "location": "Boston, MA", "current": "yes",
+        "description": "Built the billing service.", "start_year": "2024", "start_month": "2", "start_day": ""},
+      {"employer": "Globex", "title": "Intern", "start_year": "2022", "start_month": "6", "start_day": "",
+        "end_year": "2022", "end_month": "12", "end_day": ""}
+    ],
+    "school": [
+      {"school": "Northeastern University", "degree": "MS", "major": "Computer Science", "gpa": "3.8",
+        "end_year": "2027", "end_month": "5", "end_day": ""},
+      {"school": "Boston University", "degree": "BS", "major": "History", "end_year": "2022", "end_month": "5", "end_day": ""},
+      {"school": "Hogwarts College", "degree": "MS", "major": "History", "end_year": "2020", "end_month": "5", "end_day": ""}
+    ]
+  },
+  "after": "#next"
+}

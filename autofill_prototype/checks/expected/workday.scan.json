@@ -1,0 +1,182 @@
+{
+ "page_errors": [],
+ "reports": [
+  {
+   "fields": [
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "",
+     "label": "First Name",
+     "options": [],
+     "required": true,
+     "type": "text",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "",
+     "label": "State",
+     "options": [
+      "Massachusetts",
+      "New Jersey",
+      "Texas"
+     ],
+     "required": false,
+     "type": "dropdown",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "",
+     "label": "Phone Device Type",
+     "options": [
+      "Home",
+      "Mobile"
+     ],
+     "required": true,
+     "type": "dropdown",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "",
+     "label": "Country",
+     "options": [
+      "Canada",
+      "Mexico"
+     ],
+     "required": false,
+     "type": "dropdown",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "",
+     "label": "Gender",
+     "options": [
+      "Man",
+      "Woman",
+      "Choose not to disclose"
+     ],
+     "required": false,
+     "type": "dropdown",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "",
+     "label": "Resume/CV",
+     "options": [],
+     "required": false,
+     "type": "file",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "",
+     "label": "Job Title",
+     "options": [],
+     "required": true,
+     "type": "text",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "",
+     "label": "Company",
+     "options": [],
+     "required": true,
+     "type": "text",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "",
+     "label": "Location",
+     "options": [],
+     "required": false,
+     "type": "text",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "",
+     "label": "I currently work here",
+     "options": [],
+     "required": false,
+     "type": "checkbox",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "From",
+     "label": "Month",
+     "options": [],
+     "required": true,
+     "type": "spinbutton",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "From",
+     "label": "Year",
+     "options": [],
+     "required": true,
+     "type": "spinbutton",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "To",
+     "label": "Month",
+     "options": [],
+     "required": true,
+     "type": "spinbutton",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "To",
+     "label": "Year",
+     "options": [],
+     "required": true,
+     "type": "spinbutton",
+     "value": ""
+    },
+    {
+     "choices_note": "",
+     "filled": false,
+     "group": "",
+     "label": "Role Description",
+     "options": [],
+     "required": false,
+     "type": "textarea",
+     "value": ""
+    }
+   ],
+   "step": "My Information",
+   "totals": {
+    "changed": 0,
+    "fields": 15,
+    "filled": 0,
+    "required_empty": 8,
+    "skipped_hidden": 0,
+    "unlabelled": 0
+   }
+  }
+ ]
+}
