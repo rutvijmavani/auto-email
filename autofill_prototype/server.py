@@ -68,7 +68,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/company":   # the reader has its own lock: a slow read must not hold up a fill
             text, candidates, titles = body.get("text") or "", body.get("candidates") or [], body.get("titles") or []
             counts = self.reader.count(text)
-            name, how = choose(candidates, counts, titles)
+            name, how = choose(candidates, counts, titles, hint=bool(body.get("hint")))
             return {"company": name, "how": how, "model_version": COMPANY_MODEL_VERSION,
                     "candidates": tally(candidates, counts)}
         with self.lock:

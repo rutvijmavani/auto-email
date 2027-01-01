@@ -61,6 +61,20 @@ class Choose(unittest.TestCase):
     def test_nothing_at_all(self):
         self.assertEqual(choose([], {}, []), ("", "none"))
 
+    def test_hint_gives_way_to_the_models_shorter_name(self):
+        counts = {"AI": 1, "C3 Code": 1, "C3 AI": 5, "Greenhouse": 1}
+        self.assertEqual(choose(["C3 AI Ascend Internship Program: Summer 2027"], counts, [], hint=True), ("C3 AI", "model"))
+
+    def test_hint_stays_when_the_models_name_is_about_something_else(self):
+        self.assertEqual(choose(["Acme Cloud Platform"], {"Greenhouse": 4}, [], hint=True), ("Acme Cloud Platform", "candidate"))
+
+    def test_hint_stays_when_the_model_found_nothing(self):
+        self.assertEqual(choose(["Acme"], {}, [], hint=True), ("Acme", "candidate"))
+
+    def test_hint_keeps_a_whole_name_the_model_also_found_most(self):
+        counts = {"Acme Cloud Platform": 4, "Acme Cloud": 1}
+        self.assertEqual(choose(["Acme Cloud Platform"], counts, [], hint=True), ("Acme Cloud Platform", "model"))
+
 
 if __name__ == "__main__":
     unittest.main()

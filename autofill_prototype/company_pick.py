@@ -45,14 +45,25 @@ def tally(candidates, counts):
     return [{"name": name, "model_count": n} for name, n in counts.items()]
 
 
-def choose(candidates, counts, titles):
+def _model_top(counts, titles):
+    """The name the model found most often that is no job title ('' when none). First found wins ties."""
+    job_titles = {_flat(t) for t in titles}
+    for name, _ in sorted(counts.items(), key=lambda item: -item[1]):
+        if _flat(name) not in job_titles:
+            return name
+    return ""
+
+
+def choose(candidates, counts, titles, hint=False):
     """candidates: names in the rules' order. counts: {model name: times found}, first found first.
-    titles: the job's titles. Returns (name, how); how is candidate, model or none."""
+    titles: the job's titles. hint: the one candidate is only a hint (it may be a longer label than the
+    name): the model's own top name is used when it says the same thing as the candidate.
+    Returns (name, how); how is candidate, model or none."""
+    if candidates and hint:
+        top = _model_top(counts, titles)
+        return (top, "model") if top and about(top, candidates[0]) else (candidates[0], "candidate")
     if candidates:
         best = max(range(len(candidates)), key=lambda i: (score(candidates[i], counts), -i))
         return candidates[best], "candidate"
-    job_titles = {_flat(t) for t in titles}
-    for name, _ in sorted(counts.items(), key=lambda item: -item[1]):   # a stable sort: first found wins ties
-        if _flat(name) not in job_titles:
-            return name, "model"
-    return "", "none"
+    top = _model_top(counts, titles)
+    return (top, "model") if top else ("", "none")
