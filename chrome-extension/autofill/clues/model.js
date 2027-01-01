@@ -1,6 +1,7 @@
 // Settles the company when the rules leave several candidates, or none (clues/candidates.js), by
 // asking the model on this PC (/company, docs/autofill-company-name-design.md section 3). One
-// candidate is the company and the model is not asked. It only asks and remembers; the choice is
+// candidate is the company and the model is not asked, unless that candidate is only a hint
+// (settings.js, AUTOFILL_CLUE_HINT_FIELDS): then the model may answer with a shorter name. It only asks and remembers; the choice is
 // made on the server.
 //
 // An answer is remembered for the page's state: the candidates and whether the job page has been
@@ -13,11 +14,15 @@
 
   const stateOf = (candidates) => `${candidates.map((c) => c.shown).join('|')}#${F.clues.jobPageRead()}`;
 
+  // One candidate whose clue may be a longer label than the name: it is only a hint for the model.
+  const isHint = (candidates) => candidates.length === 1 && AUTOFILL_CLUE_HINT_FIELDS.includes(candidates[0].field);
+
   const ask = (state, record, candidates) => {
     const run = F.ask('/company', {
       text: record.text,
       titles: record.titles.filter(Boolean),
       candidates: candidates.map((c) => c.shown),
+      hint: isHint(candidates),
     })
       .then((reply) => {
         said.set(state, { counted: reply.candidates || [], version: reply.model_version || '' });
@@ -32,7 +37,7 @@
   F.clueModel = {
     // The company for these candidates now: '' while the model is still reading or has found none.
     name(record, candidates) {
-      if (candidates.length === 1) return candidates[0].shown;
+      if (candidates.length === 1 && !isHint(candidates)) return candidates[0].shown;
       const state = stateOf(candidates);
       if (answers.has(state)) return answers.get(state);
       if ((candidates.length || F.clues.jobPageRead()) && !asking.has(state)) ask(state, record, candidates);

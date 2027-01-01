@@ -272,6 +272,10 @@ const AUTOFILL_CLUE_AGREED_FIELDS = 2;   // strong fields holding a whole clue w
 // its clues is used whole, never cut into single words.
 const AUTOFILL_CLUE_STRONG_FIELDS = ['ldOrganization', 'ogSite', 'copyright', 'logoAlt', 'fetched'];
 const AUTOFILL_CLUE_WEAK_FIELDS = ['titleParts', 'address'];
+// A name that is the only candidate is taken as it is, except when it comes from one of these: a
+// logo's alt text is often the board's or the program's name, not the company's ("C3 AI Ascend
+// Internship Program: Summer 2027"). The model then reads the page and may give the shorter name.
+const AUTOFILL_CLUE_HINT_FIELDS = ['logoAlt'];
 const AUTOFILL_CLUE_TITLE_SEPARATORS = /\s+(?:at|@|\||[-–—])\s+/i;
 const AUTOFILL_CLUE_LEGAL_SENTENCE = /\ball rights\b/i;
 const AUTOFILL_CLUE_TEXT_LIMIT = 60000;
