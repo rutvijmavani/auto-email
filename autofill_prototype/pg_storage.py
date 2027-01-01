@@ -291,18 +291,18 @@ class PostgresStorage:
     # ------------------------------------------------------------------ pairs
     PAIR_COLUMNS = {"admin": "admin_label", "gemma": "gemma_label", "learned": "learned"}
 
-    def save_pair_columns(self, changed, column):
-        """Only this column of these pairs is written (the other columns may have changed since the rows were
-        read); a pair that is not saved is left alone."""
-        if column not in self.PAIR_COLUMNS:
-            raise ValueError("a pair column that can be saved on its own: %s" % sorted(self.PAIR_COLUMNS))
+    def save_pair_columns(self, changed, *columns):
+        """Only these columns of these pairs are written (the other columns may have changed since the rows were
+        read), all in one transaction; a pair that is not saved is left alone."""
+        if not columns or any(c not in self.PAIR_COLUMNS for c in columns):
+            raise ValueError("pair columns that can be saved on their own: %s" % sorted(self.PAIR_COLUMNS))
+        sets = ", ".join("%s = %%s" % self.PAIR_COLUMNS[c] for c in columns)
         with get_conn() as conn:
             conn.executemany(
-                """UPDATE autofill_training SET %s = %%s
+                """UPDATE autofill_training SET %s
                    WHERE new_wording_id = (SELECT wording_id FROM autofill_wording WHERE text = %%s)
-                     AND saved_wording_id = (SELECT wording_id FROM autofill_wording WHERE text = %%s)"""
-                % self.PAIR_COLUMNS[column],
-                [(r.get(column) or None, r["new"], r["saved"]) for r in changed])
+                     AND saved_wording_id = (SELECT wording_id FROM autofill_wording WHERE text = %%s)""" % sets,
+                [(*(r.get(c) or None for c in columns), r["new"], r["saved"]) for r in changed])
 
     def add_pairs(self, rows):
         """Rows whose (new, saved) pair is not there yet; a pair that is there is left as it is, even when

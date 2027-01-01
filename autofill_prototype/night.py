@@ -211,8 +211,8 @@ def fix_old_marks():
     for r in changed:
         r["admin"], r["learned"] = "different", ""
     if changed:
-        tables.save_pair_columns(changed, "admin")   # only these two columns, under the lock: a pair the server
-        tables.save_pair_columns(changed, "learned")  # adds meanwhile is not lost
+        tables.save_pair_columns(changed, "admin", "learned")   # only these two columns, in one write under the
+        # lock: a pair the server adds meanwhile is not lost
 
 
 def judged_same(row, apart):
@@ -295,8 +295,7 @@ def inherit_answers(rows):
     for r in changed:
         r["admin"], r["learned"] = decided[pair_key(r["new"], r["saved"])], ""
     if changed:
-        tables.save_pair_columns(changed, "admin")
-        tables.save_pair_columns(changed, "learned")
+        tables.save_pair_columns(changed, "admin", "learned")
 
 
 def mismatch_waiting(rows):
@@ -371,8 +370,7 @@ def review_failed():
         if found:
             for r in found:
                 r["admin"], r["learned"] = verdict, ""
-            tables.save_pair_columns(found, "admin")
-            tables.save_pair_columns(found, "learned")
+            tables.save_pair_columns(found, "admin", "learned")
         else:
             tables.add_pairs([{"new": a, "saved": b, "quora": model, "model": "check",
                                "admin": verdict, "learned": ""}])

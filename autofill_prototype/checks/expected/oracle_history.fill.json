@@ -3,6 +3,11 @@
   "First Name"
  ],
  "boxes": {
+  ".tile": [
+   "Boston UniversityBS",
+   "Initech / Engineer / 2 / 2024 / Boston",
+   "Northeastern University / MS / Computer Science / 5 / 2027"
+  ],
   "attachment-upload-2": "resume.pdf",
   "firstName-1": "Sam"
  },

@@ -83,6 +83,9 @@ VALUES = """() => {
     }
     out[key] = value;
   });
+  // saved entries (work, school) that a page lists as tiles once its pop-up is gone
+  const tiles = [...document.querySelectorAll('.tile')].map((tile) => tile.textContent);
+  if (tiles.length) out['.tile'] = tiles;
   return out;
 }"""
 

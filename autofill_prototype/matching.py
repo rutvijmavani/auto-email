@@ -91,10 +91,13 @@ class Matcher:
         return np.array([self.vectors[t] for t in texts])
 
     def top_roots(self, question):
-        """Top n different roots, each by its best-scoring wording."""
+        """Top n different roots, each by its best-scoring wording. A suspended wording (4.3) is never a candidate:
+        it would take a place (and the best one) that an active wording should have."""
         own = self.store.root_of.get(question.lower())
         seen, out = set(), []
         for text in self.index.nearest(question):
+            if text.lower() in self.store.suspended:
+                continue
             root = self.store.root_of.get(text.lower())
             if root is not None and root not in seen and root != own:
                 seen.add(root)

@@ -16,7 +16,8 @@ import log_ship_settings as settings
 
 
 BATCH_HEADER = "X-Batch-Id"   # the receiver skips a batch id it already wrote (a retry after a lost reply)
-ROTATED = object()   # _read_pending: the file opened is not the one with the saved inode (rotated just now)
+ROTATED = object()   # the file opened is not the one with the saved inode (rotated just now): nothing is learned from it
+NOT_GIVEN = object()   # _save: no fingerprint was taken earlier
 
 
 def fingerprint(body):
@@ -54,16 +55,20 @@ class LogShipper:
             self.generation = int(state.get("generation", 0))
             self.tail = state.get("tail")
             return (int(state["inode"]), int(state["offset"]), None if pending is None else int(pending),
-                    state.get("pending_digest"))
+                    state.get("pending_digest"), state.get("pending_tail"))
         except (OSError, ValueError, KeyError, TypeError):
-            return None, 0, None, None
+            return None, 0, None, None, None
 
-    def _save(self, inode, offset, pending_end=None, digest=None):
-        """pending_end: the end of a batch being sent, digest: the fingerprint of its bytes. They are kept until
-        the VM answers, so a retry (also after a restart) sends exactly the same lines under the same id, even if
-        the file has grown since; if the bytes are not the same any more, it is not a retry."""
+    def _save(self, inode, offset, pending_end=None, digest=None, pending_tail=None, tail=NOT_GIVEN):
+        """pending_end: the end of a batch being sent, digest: the fingerprint of its bytes, pending_tail: the
+        fingerprint of the bytes just before that end, taken before the send. They are kept until the VM answers,
+        so a retry (also after a restart) sends exactly the same lines under the same id, even if the file has
+        grown since; if the bytes are not the same any more, it is not a retry. tail: the fingerprint to keep for
+        `offset` when it was taken earlier (the answer of a send); not given, it is taken from the file now."""
         tmp = self.state_path + ".tmp"
-        self.tail = self._tail_digest(inode, offset)
+        if tail is NOT_GIVEN:
+            tail = self._tail_digest(inode, offset)
+        self.tail = None if tail is ROTATED else tail
         state = {"inode": inode, "offset": offset, "generation": self.generation}
         if self.tail:
             state["tail"] = self.tail
@@ -71,6 +76,8 @@ class LogShipper:
             state["pending_end"] = pending_end
             if digest is not None:
                 state["pending_digest"] = digest
+            if pending_tail and pending_tail is not ROTATED:
+                state["pending_tail"] = pending_tail
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(state, f)
         os.replace(tmp, self.state_path)
@@ -78,25 +85,32 @@ class LogShipper:
     # -- what is new --------------------------------------------------------
     def _tail_digest(self, inode, offset):
         """Fingerprint of the (at most TAIL_BYTES) bytes just before `offset` in the file with this inode; None at
-        the start of a file or when the file cannot be read. Kept with the offset: a log that was emptied and has
-        grown past the offset again no longer has these bytes there."""
-        path = self._file_with_inode(inode) if offset > 0 else None
-        if path is None:
+        the start of a file or when the file is shorter than the offset. ROTATED when the file with this inode
+        cannot be read now (it was rotated or moved since it was looked up). Kept with the offset: a log that was
+        emptied and has grown past the offset again no longer has these bytes there."""
+        if offset <= 0:
             return None
+        path = self._file_with_inode(inode)
+        if path is None:
+            return ROTATED
         try:
             with open(path, "rb") as f:
                 if os.fstat(f.fileno()).st_ino != inode:
-                    return None
+                    return ROTATED
                 start = max(0, offset - settings.TAIL_BYTES)
                 f.seek(start)
                 data = f.read(offset - start)
         except OSError:
-            return None
+            return ROTATED
         return fingerprint(data) if len(data) == offset - start else None
 
     def _same_tail(self, inode, offset):
-        """False when the bytes before the saved offset are not the ones that were there (the file was replaced)."""
-        return self.tail is None or offset == 0 or self._tail_digest(inode, offset) == self.tail
+        """False when the bytes before the saved offset are not the ones that were there (the file was replaced);
+        ROTATED when that cannot be told now, which is not a change: the next round looks again."""
+        if self.tail is None or offset == 0:
+            return True
+        digest = self._tail_digest(inode, offset)
+        return digest if digest is ROTATED else digest == self.tail
 
     def _backups(self):
         """The midnight backups (<log>.<date>), oldest first."""
@@ -178,7 +192,7 @@ class LogShipper:
             now = os.stat(self.log_path).st_ino
         except OSError:
             return False
-        inode, offset, pending_end, digest = self._load()
+        inode, offset, pending_end, digest, pending_tail = self._load()
         if inode is None:
             inode = now   # first run: the lines written from now on
             offset = os.path.getsize(self.log_path)
@@ -189,7 +203,10 @@ class LogShipper:
             self.generation += 1   # a file that later reuses an inode number cannot repeat an old batch id)
             self._save(self._inode_after(inode, now), 0)
             return True
-        if os.path.getsize(path) < offset or not self._same_tail(inode, offset):   # the file was emptied (and may
+        same = self._same_tail(inode, offset)
+        if same is ROTATED:   # rotated since it was looked up: the cursor and any pending batch are kept, the next
+            return False      # round looks again
+        if os.path.getsize(path) < offset or not same:   # the file was emptied (and may
             # have grown past the offset again): start over, as a new generation of batch ids
             self.generation += 1
             offset, pending_end = 0, None
@@ -202,10 +219,11 @@ class LogShipper:
                 # Saved before fingerprints existed: the bytes cannot be proved to be the same ones. The same range
                 # goes again under a new generation, so its id cannot be one the VM may already hold for other bytes.
                 self.generation += 1
-                self._save(inode, offset, pending_end, fingerprint(body))
-                return self._send_and_save(inode, offset, pending_end, body)
+                end_tail = self._end_tail(inode, pending_end, body)
+                self._save(inode, offset, pending_end, fingerprint(body), end_tail)
+                return self._send_and_save(inode, offset, pending_end, body, end_tail)
             if body is not None and fingerprint(body) == digest:
-                return self._send_and_save(inode, offset, pending_end, body)
+                return self._send_and_save(inode, offset, pending_end, body, pending_tail)
             # The file is shorter than the batch end, or holds other bytes there: it was emptied and has grown
             # again, so the saved offset means nothing now. Start over as a new generation of batch ids.
             self.generation += 1
@@ -224,10 +242,17 @@ class LogShipper:
                 self._save(self._inode_after(inode, now), 0)
                 return True
             return False
-        self._save(inode, offset, new_offset, fingerprint(body))   # remembered before sending: a retry sends exactly this range
-        return self._send_and_save(inode, offset, new_offset, body)
+        end_tail = self._end_tail(inode, new_offset, body)   # taken now: a rewrite during the send must show later
+        self._save(inode, offset, new_offset, fingerprint(body), end_tail)   # remembered before sending: a retry sends exactly this range
+        return self._send_and_save(inode, offset, new_offset, body, end_tail)
 
-    def _send_and_save(self, inode, offset, end, body):
+    def _end_tail(self, inode, end, body):
+        """The fingerprint of the bytes just before `end`, from the batch itself when it is long enough."""
+        if len(body) >= settings.TAIL_BYTES:
+            return fingerprint(body[-settings.TAIL_BYTES:])
+        return self._tail_digest(inode, end)
+
+    def _send_and_save(self, inode, offset, end, body, end_tail=None):
         if not self._send(body, "%d:%d:%d:%d" % (inode, self.generation, offset, end)):   # same lines, same id
             several = body.count(b"\n") > 1
             if self.too_big and several and len(body) > settings.MIN_BYTES:
@@ -242,7 +267,7 @@ class LogShipper:
                 self._save(inode, end)
                 return True
             return False
-        self._save(inode, end)
+        self._save(inode, end, tail=NOT_GIVEN if end_tail is None else end_tail)   # the fingerprint from before the send
         return True
 
     def _send(self, body, batch_id):

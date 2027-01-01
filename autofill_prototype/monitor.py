@@ -100,8 +100,7 @@ def train_not_same(store, wording, also=()):
     for r in pairs:
         r["admin"], r["learned"] = "different", ""
     if pairs:
-        store.storage.save_pair_columns(pairs, "admin")
-        store.storage.save_pair_columns(pairs, "learned")
+        store.storage.save_pair_columns(pairs, "admin", "learned")
     # A join that no comparison row recorded (a link made by hand or from before pairs were kept) is trained
     # too: its row is added as "different", or the removed link could be matched again.
     has = {pair_key(r["new"], r["saved"]) for r in pairs}

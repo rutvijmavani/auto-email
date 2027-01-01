@@ -64,14 +64,15 @@ def _pairs_locked():
     return file_lock.waiting(PAIRS + ".lock", "pairs.csv is busy: another process kept it for too long")
 
 
-def save_pair_columns(changed, column):
-    """Read the file again before writing: the server may have added pairs meanwhile."""
-    values = {(r["new"], r["saved"]): r[column] for r in changed}
+def save_pair_columns(changed, *columns):
+    """Read the file again before writing: the server may have added pairs meanwhile. All the columns named
+    are written in the one write, so a stop cannot leave one of them changed and the other not."""
+    values = {(r["new"], r["saved"]): {c: r[c] for c in columns} for r in changed}
     with _pairs_locked():
         rows = read_pairs()
         for r in rows:
             if (r["new"], r["saved"]) in values:
-                r[column] = values[(r["new"], r["saved"])]
+                r.update(values[(r["new"], r["saved"])])
         write_pairs(rows)
 
 
@@ -175,8 +176,8 @@ class FileStorage:
     def write_pairs(self, rows):
         write_pairs(rows)
 
-    def save_pair_columns(self, changed, column):
-        save_pair_columns(changed, column)
+    def save_pair_columns(self, changed, *columns):
+        save_pair_columns(changed, *columns)
 
     def add_pairs(self, rows):
         add_pairs(rows)
